@@ -1,0 +1,12 @@
+[submodule "iiot-lab-cloud"]
+	path = iiot-lab-cloud
+	url = git@github.com:reterrr/iiot-lab-cloud.git
+[submodule "iiot-lab-devices"]
+	path = iiot-lab-devices
+	url = git@github.com:reterrr/iiot-lab-devices.git
+[submodule "iiot-lab-gateway"]
+	path = iiot-lab-gateway
+	url = git@github.com:reterrr/iiot-lab-gateway.git
+[submodule "iiot-lab-infra"]
+	path = iiot-lab-infra
+	url = git@github.com:reterrr/iiot-lab-infra.git
