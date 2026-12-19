@@ -1,0 +1,11 @@
+name: Validate full lab launcher
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n up.sh
+      - run: python3 -m unittest discover -s tests -v
