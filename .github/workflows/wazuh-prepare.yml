@@ -1,0 +1,41 @@
+name: Validate Wazuh preparation
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'ansible-core>=2.17,<2.21' PyYAML
+      - name: Syntax check
+        run: ansible-playbook -i security/wazuh/inventory.example.ini security/wazuh/prepare.yml --syntax-check
+      - name: Render and validate all profiles
+        env:
+          ANSIBLE_NOCOLOR: '1'
+        run: |
+          set -euo pipefail
+          for profile in debian gateway dmz it; do
+            stage="/tmp/iiot-wazuh-ci/$profile"
+            args=(-i security/wazuh/inventory.example.ini security/wazuh/prepare.yml
+              -e "wazuh_profile=$profile" -e "wazuh_stage_dir=$stage")
+            if [[ "$profile" == gateway ]]; then
+              args+=(-e wazuh_checkout_root=/tmp/example-gateway)
+            fi
+            ansible-playbook "${args[@]}"
+            python security/wazuh/tests/verify_staged.py "$stage" "$profile"
+            ansible-playbook "${args[@]}" | tee /tmp/wazuh-rerun.log
+            grep -Eq 'changed=0 +unreachable=0 +failed=0' /tmp/wazuh-rerun.log
+          done
+      - name: Render opt-in monitoring features
+        run: |
+          ansible-playbook -i security/wazuh/inventory.example.ini security/wazuh/prepare.yml \
+            -e '{"wazuh_profile":"gateway","wazuh_stage_dir":"/tmp/iiot-wazuh-ci/optional","wazuh_checkout_root":"/tmp/example-gateway","wazuh_collect_suricata":true,"wazuh_collect_nftables":true,"wazuh_collect_docker_events":true,"wazuh_secure_mqtt_conf":"/tmp/example-gateway/mosquitto/secure.conf"}'
+          python security/wazuh/tests/verify_staged.py /tmp/iiot-wazuh-ci/optional gateway --optional

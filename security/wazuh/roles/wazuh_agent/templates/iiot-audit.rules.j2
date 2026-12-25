@@ -1,0 +1,6 @@
+# STAGED ONLY. Review against existing audit policy before enabling.
+# Monitor writes and attribute changes; avoid high-volume all-syscall rules.
+# Paths present at preparation time; rerun after infrastructure changes.
+{% for path in wazuh_audit_paths %}
+-w {{ path }} -p wa -k iiot_security_config
+{% endfor %}

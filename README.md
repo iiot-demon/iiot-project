@@ -77,3 +77,11 @@ transaction**: if a stage fails, earlier stages remain running; fix the error
 and rerun. Existing image build/pull policies remain unchanged in each repo.
 The lab uses deliberately unauthenticated telemetry; keep it on controlled
 networks and retain its segmentation guards.
+
+## Optional endpoint monitoring preparation
+
+See [Wazuh agent preparation](security/wazuh/README.md) for staging inventory,
+FIM, SCA, audit and security-log collection on Debian, Raspberry Pi and future
+DMZ/IT hosts. It is independent of the launcher and does not enroll agents or
+contact Wazuh Cloud yet.
+

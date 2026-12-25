@@ -1,0 +1,100 @@
+---
+- name: Require an explicit supported Linux host profile
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family == "Debian"
+      - wazuh_profile in ["debian", "gateway", "dmz", "it"]
+      - wazuh_stage_dir != "/var/ossec"
+      - not wazuh_stage_dir.startswith("/var/ossec/")
+      - wazuh_fim_frequency | int >= 3600
+      - wazuh_syscollector_interval is match("^[1-9][0-9]*[hm]$")
+      - wazuh_sca_interval is match("^[1-9][0-9]*[hd]$")
+      - wazuh_nftables_log_prefix is match("^[A-Za-z0-9_-]+$")
+      - wazuh_fim_extra_paths is sequence
+      - wazuh_fim_extra_paths is not string
+    fail_msg: "Set wazuh_profile and use a separate staging directory on a Debian-family host."
+
+- name: Validate configured local paths
+  ansible.builtin.assert:
+    that:
+      - item is match("^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
+      - "'..' not in item.split('/')"
+      - "'.' not in item.split('/')"
+    fail_msg: "Use absolute, normalized paths without spaces or shell characters."
+  loop: "{{ ([wazuh_stage_dir, wazuh_checkout_root, wazuh_iiot_events_log, wazuh_suricata_eve_path, wazuh_secure_mqtt_conf] + wazuh_fim_extra_paths) | reject('equalto', '') | list }}"
+
+- name: Keep staging away from system configuration directories
+  ansible.builtin.assert:
+    that:
+      - wazuh_stage_dir.split('/') | length >= 4
+      - not wazuh_stage_dir.startswith("/etc/audit/")
+      - not wazuh_stage_dir.startswith("/etc/systemd/")
+    fail_msg: "Use a dedicated staging directory; never stage into an active configuration directory."
+
+- name: Derive profile-specific monitored paths
+  ansible.builtin.set_fact:
+    wazuh_fim_paths: >-
+      {{
+        (['/etc/ssh/sshd_config', '/etc/ssh/sshd_config.d',
+          '/etc/sudoers', '/etc/sudoers.d', '/etc/systemd/system',
+          '/etc/nftables.conf', '/etc/audit/rules.d'] +
+         (['/etc/iiot-cloud-guard.nft'] if wazuh_profile in ['debian', 'gateway'] else []) +
+         ([wazuh_checkout_root + '/compose.yaml',
+           wazuh_checkout_root + '/config/devices.yaml',
+           wazuh_checkout_root + '/mosquitto']
+           if wazuh_profile == 'gateway' and wazuh_checkout_root else []) +
+         ([wazuh_checkout_root + '/up.sh',
+           wazuh_checkout_root + '/iiot-lab-infra/ovs-host/inventory.ini',
+           wazuh_checkout_root + '/iiot-lab-infra/ot/host.ini',
+           wazuh_checkout_root + '/iiot-lab-infra/simulation/compose.vxlan.yaml',
+           wazuh_checkout_root + '/iiot-lab-cloud/compose.yaml']
+           if wazuh_profile == 'debian' and wazuh_checkout_root else []) +
+         ([wazuh_secure_mqtt_conf] if wazuh_secure_mqtt_conf else []) +
+         wazuh_fim_extra_paths) | unique | list
+      }}
+    wazuh_effective_iiot_log: >-
+      {{ wazuh_iiot_events_log if wazuh_iiot_events_log else
+         (wazuh_checkout_root + '/runtime/security/events.jsonl'
+          if wazuh_profile == 'gateway' and wazuh_checkout_root else '') }}
+
+- name: Inspect authentication file
+  ansible.builtin.stat:
+    path: /var/log/auth.log
+  register: wazuh_auth_log
+
+- name: Inspect candidate audit paths (only watch existing paths)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ ['/etc/ssh', '/etc/sudoers', '/etc/sudoers.d', '/etc/systemd/system', '/etc/nftables.conf', '/etc/iiot-cloud-guard.nft'] + ([wazuh_secure_mqtt_conf] if wazuh_secure_mqtt_conf else []) }}"
+  register: wazuh_audit_path_stats
+
+- name: Build narrowly scoped audit watches
+  ansible.builtin.set_fact:
+    wazuh_audit_paths: "{{ wazuh_audit_path_stats.results | selectattr('stat.exists') | map(attribute='item') | unique | list }}"
+
+- name: Create root-owned staging directory
+  ansible.builtin.file:
+    path: "{{ wazuh_stage_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Render configuration artifacts without activating them
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ wazuh_stage_dir }}/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - {src: ossec.conf.xml.j2, dest: ossec.conf.fragment.xml}
+    - {src: iiot-sca.yml.j2, dest: iiot-sca.yml}
+    - {src: iiot-audit.rules.j2, dest: iiot-audit.rules}
+
+- name: Report staged files and next steps
+  ansible.builtin.debug:
+    msg: >-
+      Prepared {{ wazuh_profile }} profile at {{ wazuh_stage_dir }}.
+      No Wazuh package, agent configuration, active audit rules, firewall,
+      or remote enrollment was changed. Review and activate after Cloud provisioning.

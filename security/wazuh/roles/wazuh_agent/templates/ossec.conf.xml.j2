@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Merge the relevant sections into an existing local agent configuration.
+     This staged fragment is NOT an enrolled agent configuration.
+     Do not overwrite any provider-generated client/agent settings. -->
+<ossec_config>
+  <wodle name="syscollector">
+    <disabled>no</disabled>
+    <interval>{{ wazuh_syscollector_interval }}</interval>
+    <scan_on_start>yes</scan_on_start>
+    <hardware>yes</hardware>
+    <os>yes</os>
+    <network>yes</network>
+    <packages>yes</packages>
+    <ports all="no">yes</ports>
+    <processes>yes</processes>
+    <users>yes</users>
+    <groups>yes</groups>
+    <services>yes</services>
+  </wodle>
+  <syscheck>
+    <disabled>no</disabled>
+    <frequency>{{ wazuh_fim_frequency }}</frequency>
+    <scan_on_start>yes</scan_on_start>
+{% for path in wazuh_fim_paths %}
+    <directories check_all="yes" report_changes="no">{{ path | e }}</directories>
+{% endfor %}
+  </syscheck>
+  <sca>
+    <enabled>yes</enabled>
+    <scan_on_start>yes</scan_on_start>
+    <interval>{{ wazuh_sca_interval }}</interval>
+    <policies>
+      <policy enabled="yes">{{ wazuh_stage_dir | e }}/iiot-sca.yml</policy>
+    </policies>
+  </sca>
+{% if wazuh_auth_log.stat.exists %}
+  <localfile>
+    <location>/var/log/auth.log</location>
+    <log_format>syslog</log_format>
+  </localfile>
+{% else %}
+  <localfile>
+    <location>journald</location>
+    <log_format>journald</log_format>
+    <filter field="SYSLOG_IDENTIFIER">^(sshd|sudo|su)$</filter>
+  </localfile>
+{% endif %}
+  <localfile>
+    <location>/var/log/audit/audit.log</location>
+    <log_format>audit</log_format>
+  </localfile>
+{% if wazuh_effective_iiot_log %}
+  <localfile>
+    <location>{{ wazuh_effective_iiot_log | e }}</location>
+    <log_format>json</log_format>
+  </localfile>
+{% endif %}
+{% if wazuh_collect_suricata | bool %}
+  <localfile>
+    <location>{{ wazuh_suricata_eve_path | e }}</location>
+    <log_format>json</log_format>
+  </localfile>
+{% endif %}
+{% if wazuh_collect_nftables | bool %}
+  <localfile>
+    <location>journald</location>
+    <log_format>journald</log_format>
+    <filter field="_TRANSPORT">^kernel$</filter>
+    <filter field="MESSAGE">^{{ wazuh_nftables_log_prefix }}([ :]|$)</filter>
+  </localfile>
+{% endif %}
+{% if wazuh_collect_docker_events | bool %}
+  <wodle name="docker-listener">
+    <disabled>no</disabled>
+    <run_on_start>yes</run_on_start>
+    <interval>1m</interval>
+    <attempts>5</attempts>
+  </wodle>
+{% endif %}
+</ossec_config>
