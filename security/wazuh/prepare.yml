@@ -1,8 +1,0 @@
----
-# Preparation only. No packages, enrollment, agent restart or active audit rules.
-- name: Stage IIoT Wazuh agent monitoring profile
-  hosts: wazuh_hosts
-  gather_facts: true
-  become: true
-  roles:
-    - wazuh_agent
