@@ -1,0 +1,91 @@
+---
+{% set base_id = 100100 + ['debian', 'gateway', 'dmz', 'it'].index(wazuh_profile) * 100 %}
+# Local policy only. Do not enable remote command execution on agents.
+# Failures identify remediation work; never trigger automatic response.
+policy:
+  id: "iiot-{{ wazuh_profile }}"
+  file: "iiot-sca.yml"
+  name: "IIoT {{ wazuh_profile }} host security baseline"
+  description: "Read-only checks of effective SSH settings, audit service and selected project infrastructure. Not a complete hardening certification."
+  references:
+    - https://csrc.nist.gov/pubs/sp/800/82/r3/final
+requirements:
+  name: "Linux Debian-family host"
+  description: "Only run on the intended Linux host."
+  condition: all
+  rules:
+    - 'f:/etc/debian_version'
+checks:
+  - id: {{ base_id + 0 }}
+    title: "SSH password authentication is disabled."
+    description: "Check effective global sshd settings; conditional Match rules also need review."
+    rationale: "Reduces password-based remote access risk."
+    remediation: "Configure SSH public-key access, verify recovery access and validate with sshd -T before reloading."
+    condition: all
+    rules:
+      - 'c:/usr/sbin/sshd -T -> r:^passwordauthentication no$'
+  - id: {{ base_id + 1 }}
+    title: "Direct root SSH login is disabled."
+    description: "Check effective global sshd settings."
+    rationale: "Administrative identity should be attributable."
+    remediation: "Use named administrators with sudo and a tested recovery path."
+    condition: all
+    rules:
+      - 'c:/usr/sbin/sshd -T -> r:^permitrootlogin no$'
+  - id: {{ base_id + 2 }}
+    title: "Linux audit service is active."
+    description: "Check auditd service state, not audit policy completeness."
+    rationale: "Provides host security evidence."
+    remediation: "Install and configure auditd, review the staged IIoT rules and verify event collection."
+    condition: all
+    rules:
+      - 'c:/usr/bin/systemctl is-active auditd.service -> r:^active$'
+{% if wazuh_profile in ['debian', 'gateway'] %}
+  - id: {{ base_id + 10 }}
+    title: "IIoT cloud segmentation guard is active."
+    description: "Check guard service and table presence, not the correctness of individual policies."
+    rationale: "Detect missing enforcement components."
+    remediation: "Restore the appropriate OVS-host guard playbook and run denied-flow tests."
+    condition: all
+    rules:
+      - 'c:/usr/bin/systemctl is-active iiot-cloud-guard.service -> r:^active$'
+      - 'c:/usr/sbin/nft list table inet iiot_cloud_guard -> r:^table inet iiot_cloud_guard'
+  - id: {{ base_id + 11 }}
+    title: "Both baseline OVS bridges exist."
+    description: "Verify baseline bridge names; update the check when the secure topology is finalized."
+    rationale: "Detect missing overlay infrastructure."
+    remediation: "Run the OVS deployment and verify overlay topology."
+    condition: all
+    rules:
+      - 'c:/usr/bin/ovs-vsctl list-br -> r:^br-sim$'
+      - 'c:/usr/bin/ovs-vsctl list-br -> r:^br-cloud$'
+{% endif %}
+{% if wazuh_collect_suricata | bool %}
+  - id: {{ base_id + 20 }}
+    title: "Suricata service is active."
+    description: "Verify daemon state only; traffic visibility and EVE events require live tests."
+    rationale: "Detect IDS monitoring outages."
+    remediation: "Inspect Suricata service and capture interface configuration."
+    condition: all
+    rules:
+      - 'c:/usr/bin/systemctl is-active suricata.service -> r:^active$'
+{% endif %}
+{% if wazuh_secure_mqtt_conf %}
+  - id: {{ base_id + 30 }}
+    title: "Selected Mosquitto configuration declares anonymous access disabled."
+    description: "Static configuration check, not a proof of effective listener policy, TLS or ACL enforcement."
+    rationale: "Require authenticated MQTT clients."
+    remediation: "Review all effective listener settings and verify unauthorized connections are rejected."
+    condition: all
+    rules:
+      - 'f:{{ wazuh_secure_mqtt_conf }} -> r:^\s*allow_anonymous\s+false\s*$'
+  - id: {{ base_id + 31 }}
+    title: "Selected Mosquitto configuration declares TLS certificate and key."
+    description: "Static check only. Verify effective listener settings, valid certificates and client authentication."
+    rationale: "Protect broker transport."
+    remediation: "Configure TLS and verify authenticated client connections and denial tests."
+    condition: all
+    rules:
+      - 'f:{{ wazuh_secure_mqtt_conf }} -> r:^\s*certfile\s+\S+'
+      - 'f:{{ wazuh_secure_mqtt_conf }} -> r:^\s*keyfile\s+\S+'
+{% endif %}
