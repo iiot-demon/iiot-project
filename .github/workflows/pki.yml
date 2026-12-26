@@ -1,0 +1,46 @@
+name: Validate PKI transport profile
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pymodbus==3.11.2 paho-mqtt==2.1.0 PyYAML
+      - name: Create temporary ephemeral PKI and test TLS
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/iiot-test"
+          openssl rand -hex 24 > "$RUNNER_TEMP/iiot-test/pass"
+          python pki/pki.py init --out "$RUNNER_TEMP/iiot-test/state" --passphrase-file "$RUNNER_TEMP/iiot-test/pass"
+          python pki/test_tls.py "$RUNNER_TEMP/iiot-test/state/deploy"
+      - name: Validate all Compose profiles
+        run: |
+          bash -n secure/up.sh
+          for repo in iiot-lab-infra iiot-lab-gateway iiot-lab-cloud; do
+            bash -n "$repo/secure/lifecycle.sh"
+          done
+          export IIOT_PKI_DIR="$RUNNER_TEMP/iiot-test/state/deploy/gateway"
+          docker compose -f iiot-lab-gateway/compose.secure.yaml config --quiet
+          export IIOT_PKI_DIR="$RUNNER_TEMP/iiot-test/state/deploy/cloud"
+          docker compose -f iiot-lab-cloud/compose.secure.yaml config --quiet
+          export IIOT_PKI_DIR="$RUNNER_TEMP/iiot-test/state/deploy/infra"
+          docker compose -f iiot-lab-infra/simulation/compose.yaml -f iiot-lab-infra/simulation/compose.vxlan.yaml -f iiot-lab-infra/simulation/compose.secure.yaml config --quiet
+          node --check iiot-lab-cloud/node-red/secure-start.js
+          node --check iiot-lab-cloud/node-red/secure-settings.js
+      - name: Actual Modbus and MQTT mTLS tests
+        run: |
+          docker pull eclipse-mosquitto:2.0
+          python pki/test_protocols.py "$RUNNER_TEMP/iiot-test/state/deploy"
+      - name: Remove temporary private test credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/iiot-test"
