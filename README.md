@@ -77,3 +77,7 @@ transaction**: if a stage fails, earlier stages remain running; fix the error
 and rerun. Existing image build/pull policies remain unchanged in each repo.
 The lab uses deliberately unauthenticated telemetry; keep it on controlled
 networks and retain its segmentation guards.
+
+## Scenario 2 — PKI transport profile
+An opt-in encrypted application deployment is described in [pki/README.md](pki/README.md).
+It does not replace the Scenario 1 launcher or claim full secure-scenario completion.
