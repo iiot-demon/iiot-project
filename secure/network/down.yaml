@@ -1,0 +1,28 @@
+- name: Remove only the additional Scenario 2 policy
+  hosts: localhost
+  gather_facts: false
+  become: true
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - ansible_connection == 'local'
+          - confirm_remove_policy | default(false) | bool
+    - ansible.builtin.import_tasks: tasks/ownership.yaml
+    - name: Disable persistence
+      ansible.builtin.systemd_service:
+        name: iiot-s2.service
+        enabled: false
+        state: stopped
+      when: paths.results[1].stat.exists
+    - name: Remove dedicated table only
+      ansible.builtin.command: /usr/sbin/nft delete table inet iiot_s2
+      when: "'table inet iiot_s2' in tables.stdout_lines"
+    - name: Remove policy files
+      ansible.builtin.file:
+        path: "{{ item.item }}"
+        state: absent
+      loop: "{{ paths.results | reverse | list }}"
+      loop_control:
+        label: "{{ item.item }}"
+    - ansible.builtin.systemd_service:
+        daemon_reload: true

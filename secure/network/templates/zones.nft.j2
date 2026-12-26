@@ -1,0 +1,50 @@
+# Scenario 2. Filter the original tuples before Docker DNAT.
+table inet iiot_s2
+flush table inet iiot_s2
+table inet iiot_s2 {
+  chain ingress {
+    type filter hook prerouting priority -155; policy accept;
+    iifname "{{ ifname }}" ip saddr {{ tunnel_remote_ip }} ip daddr {{ tunnel_local_ip }} udp dport 4789 counter accept
+    fib daddr type local udp dport 4789 counter drop
+    iifname != "lo" ip daddr 127.0.0.0/8 tcp dport { 1880, 8080 } counter drop
+{% if pi_side %}
+    iifname "br-sim" ip saddr { 172.30.88.50, 172.30.88.51, 172.30.88.52 } ip daddr 172.30.88.1 tcp dport 1883 counter accept
+    ip daddr 172.30.88.1 tcp dport 1883 counter drop
+{% else %}
+    iifname "br-cloud" ip saddr 172.30.99.1 ip daddr 172.30.99.2 tcp dport 1884 counter accept
+    ip daddr 172.30.99.2 tcp dport 1884 counter drop
+{% endif %}
+    iifname { "br-sim", "br-cloud" } ct state established,related accept
+    iifname { "br-sim", "br-cloud" } counter drop
+  }
+
+  chain transit {
+    type filter hook forward priority -15; policy accept;
+    iifname { "br-sim", "br-cloud" } oifname { "br-sim", "br-cloud" } counter drop
+    ct state established,related accept
+{% if pi_side %}
+    iifname "br-sim" ct status dnat meta l4proto tcp ct original ip daddr 172.30.88.1 ct original proto-dst 1883 counter accept
+    iifname "br-iiot-s2" oifname "br-sim" ip daddr { 172.30.88.20, 172.30.88.21, 172.30.88.30, 172.30.88.31 } tcp dport 5020 counter accept
+    iifname "br-iiot-s2" oifname "br-cloud" ip daddr 172.30.99.2 tcp dport 1884 counter accept
+{% else %}
+    iifname "br-cloud" ct status dnat meta l4proto tcp ct original ip daddr 172.30.99.2 ct original proto-dst 1884 counter accept
+    ip saddr 172.30.89.0/24 ip daddr != 172.30.89.0/24 counter drop
+    ip daddr 172.30.89.0/24 ip saddr != 172.30.89.0/24 counter drop
+{% endif %}
+{% if pi_side %}
+    iifname "br-iiot-s2" oifname != "br-iiot-s2" counter drop
+    oifname "br-iiot-s2" iifname != "br-iiot-s2" counter drop
+{% endif %}
+    iifname { "br-sim", "br-cloud" } counter drop
+    oifname { "br-sim", "br-cloud" } counter drop
+  }
+  chain local_out {
+    type filter hook output priority -15; policy accept;
+    ct state established,related accept
+{% if pi_side %}
+    oifname "br-sim" ip daddr { 172.30.88.20, 172.30.88.21, 172.30.88.30, 172.30.88.31 } tcp dport 5020 counter accept
+    oifname "br-cloud" ip daddr 172.30.99.2 tcp dport 1884 counter accept
+{% endif %}
+    oifname { "br-sim", "br-cloud" } counter drop
+  }
+}

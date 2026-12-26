@@ -1,0 +1,10 @@
+- import_playbook: debian-check.yaml
+- import_playbook: ../../iiot-lab-infra/debian-host/playbooks/verify.yaml
+- import_playbook: ../../iiot-lab-infra/ovs-host/playbooks/verify.yaml
+- hosts: localhost
+  gather_facts: false
+  become: true
+  vars:
+    pi_side: false
+  tasks:
+    - ansible.builtin.import_tasks: tasks/verify.yaml

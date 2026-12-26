@@ -1,0 +1,24 @@
+- import_playbook: pi-check.yaml
+- hosts: localhost
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Inspect dedicated link before changes
+      ansible.builtin.command: ip -j route show default dev {{ ifname }}
+      register: default_routes
+      changed_when: false
+      failed_when: default_routes.rc != 0 or default_routes.stdout | from_json | length != 0
+    - name: Require OVS tooling
+      ansible.builtin.command: ovs-vsctl --version
+      changed_when: false
+- import_playbook: ../../iiot-lab-gateway/raspberry-host/playbooks/up.yaml
+- import_playbook: ../../iiot-lab-gateway/raspberry-host/playbooks/verify.yaml
+- hosts: localhost
+  gather_facts: false
+  become: true
+  vars:
+    pi_side: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/apply.yaml
+- import_playbook: ../../iiot-lab-gateway/ovs-host/playbooks/up.yaml
+- import_playbook: pi-verify.yaml

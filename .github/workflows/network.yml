@@ -1,0 +1,33 @@
+name: Scenario 2 network
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nftables
+          pip install 'ansible-core>=2.18,<2.20'
+          ansible-galaxy collection install community.general
+      - working-directory: secure/network
+        run: |
+          for side in pi debian; do
+            inv=(-i ../../iiot-lab-gateway/raspberry-host/host.ini -i ../../iiot-lab-gateway/ovs-host/host.ini)
+            if [ "$side" = debian ]; then
+              inv=(-i ../../iiot-lab-infra/debian-host/host.ini -i ../../iiot-lab-infra/ovs-host/inventory.ini)
+            fi
+            for op in up verify down live; do
+              file="$side-$op.yaml"
+              if [ "$op" = down ] || [ "$op" = live ]; then file="$op.yaml"; fi
+              ansible-playbook "${inv[@]}" "$file" --syntax-check
+            done
+            ansible-playbook "${inv[@]}" "$side-check.yaml"
+            ansible localhost "${inv[@]}" -m template -a "src=templates/zones.nft.j2 dest=/tmp/$side.nft" -e "{\"pi_side\":$(test "$side" = pi && echo true || echo false)}"
+            sudo unshare -n bash -ec "nft -f /tmp/$side.nft; nft -f /tmp/$side.nft; nft -s list table inet iiot_s2"
+          done

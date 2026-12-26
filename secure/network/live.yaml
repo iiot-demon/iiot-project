@@ -1,0 +1,20 @@
+- import_playbook: pi-verify.yaml
+- name: Check lab transport once PKI applications are running
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Require named secure gateway Docker bridge
+      ansible.builtin.command: ip link show dev br-iiot-s2
+      changed_when: false
+    - name: Probe TCP connectivity only
+      ansible.builtin.wait_for:
+        host: "{{ item.host }}"
+        port: "{{ item.port }}"
+        connect_timeout: 2
+        timeout: 10
+      loop:
+        - {host: 172.30.99.2, port: 1884}
+        - {host: 172.30.88.20, port: 5020}
+        - {host: 172.30.88.21, port: 5020}
+        - {host: 172.30.88.30, port: 5020}
+        - {host: 172.30.88.31, port: 5020}

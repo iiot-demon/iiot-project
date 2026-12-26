@@ -1,0 +1,13 @@
+[Unit]
+Description=IIoT scenario 2 network policy
+After=nftables.service
+Before=docker.service openvswitch-switch.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/iiot-s2.nft
+ExecReload=/usr/sbin/nft -f /etc/iiot-s2.nft
+
+[Install]
+WantedBy=multi-user.target
