@@ -39,8 +39,7 @@ jobs:
           node --check iiot-lab-cloud/node-red/secure-settings.js
       - name: Actual Modbus and MQTT mTLS tests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y mosquitto
+          docker pull eclipse-mosquitto:2.0
           python pki/test_protocols.py "$RUNNER_TEMP/iiot-test/state/deploy"
       - name: Remove temporary private test credentials
         if: always()

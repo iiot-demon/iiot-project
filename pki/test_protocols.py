@@ -4,7 +4,6 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from unittest.mock import patch
@@ -68,34 +67,42 @@ def modbus():
     finally: stop(p)
 
 def broker():
-    with tempfile.TemporaryDirectory() as work:
-        port=free_port()
-        conf=(ROOT/"iiot-lab-gateway/mosquitto/secure.conf").read_text()
-        conf=conf.replace("1883 0.0.0.0",f"{port} 127.0.0.1").replace("/run/iiot-pki/broker",str(DEPLOY/"gateway/gateway-broker")).replace("/mosquitto/config/secure.acl",str(ROOT/"iiot-lab-gateway/mosquitto/secure.acl")).replace("persistence true","persistence false")
-        f=Path(work)/"mosquitto.conf";f.write_text(conf)
-        p=subprocess.Popen(["mosquitto","-c",str(f)])
-        try:
-            wait_port(port,p)
-            def publish(role,topic):
-                connected=threading.Event();ack=threading.Event();result={}
-                c=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,protocol=mqtt.MQTTv5)
-                c.tls_set_context(client_context(DEPLOY/role))
-                def on_connect(client,userdata,flags,reason,properties):
-                    result["connect"]=reason;connected.set()
-                def on_publish(client,userdata,mid,reason,properties):
-                    result["publish"]=reason;ack.set()
-                c.on_connect=on_connect;c.on_publish=on_publish
-                c.connect("127.0.0.1",port,5);c.loop_start()
-                try:
-                    assert connected.wait(5) and not result["connect"].is_failure,result
-                    c.publish(topic,"test",qos=1)
-                    assert ack.wait(5),result
-                    return result["publish"].is_failure
-                finally: c.disconnect();c.loop_stop()
-            assert not publish("infra/camera-mqtt","factory/ot/camera/camera-01")
-            assert publish("infra/camera-mqtt","factory/ot/heater"),"unauthorized publication accepted"
-            print("PASS real Mosquitto mTLS and per-CN topic ACL")
-        finally: stop(p)
+    port=free_port()
+    name="iiot-pki-mqtt-test-"+str(os.getpid())
+    repo=ROOT/"iiot-lab-gateway"
+    certs=DEPLOY/"gateway/gateway-broker"
+    mounts={repo/"mosquitto/secure.conf":"/mosquitto/config/mosquitto.conf",
+            repo/"mosquitto/secure.acl":"/mosquitto/config/secure.acl"}
+    for f in ("ca.pem","cert.pem","key.pem"):
+        mounts[certs/f]="/run/iiot-pki/broker/"+f
+    argv=["docker","run","--rm","--name",name,"-p",f"127.0.0.1:{port}:1883"]
+    for src,dst in mounts.items():
+        argv.extend(["--mount",f"type=bind,src={src},dst={dst},readonly"])
+    p=subprocess.Popen(argv+["eclipse-mosquitto:2.0"])
+    try:
+        wait_port(port,p)
+        def publish(role,topic):
+            connected=threading.Event();ack=threading.Event();result={}
+            c=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,protocol=mqtt.MQTTv5)
+            c.tls_set_context(client_context(DEPLOY/role))
+            def on_connect(client,userdata,flags,reason,properties):
+                result["connect"]=reason;connected.set()
+            def on_publish(client,userdata,mid,reason,properties):
+                result["publish"]=reason;ack.set()
+            c.on_connect=on_connect;c.on_publish=on_publish
+            c.connect("127.0.0.1",port,5);c.loop_start()
+            try:
+                assert connected.wait(5) and not result["connect"].is_failure,result
+                c.publish(topic,"test",qos=1)
+                assert ack.wait(5),result
+                return result["publish"].is_failure
+            finally: c.disconnect();c.loop_stop()
+        assert not publish("infra/camera-mqtt","factory/ot/camera/camera-01")
+        assert publish("infra/camera-mqtt","factory/ot/heater"),"unauthorized publication accepted"
+        print("PASS real Mosquitto mTLS and per-CN topic ACL")
+    finally:
+        subprocess.run(["docker","rm","-f",name],check=False)
+        stop(p)
 
 modbus()
 broker()
