@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -81,6 +82,17 @@ def broker():
     p=subprocess.Popen(argv+["eclipse-mosquitto:2.0"])
     try:
         wait_port(port,p)
+        # Docker's port proxy may accept TCP before the broker has loaded its
+        # certificate and listener. Require an authenticated TLS handshake.
+        ready_ctx=client_context(DEPLOY/"infra/camera-mqtt")
+        for attempt in range(50):
+            try:
+                with socket.create_connection(("127.0.0.1",port),timeout=1) as raw:
+                    with ready_ctx.wrap_socket(raw,server_hostname="127.0.0.1"):
+                        break
+            except (OSError,ssl.SSLError):
+                if p.poll() is not None or attempt==49: raise
+                time.sleep(.2)
         def publish(role,topic):
             connected=threading.Event();ack=threading.Event();result={}
             c=mqtt.Client(mqtt.CallbackAPIVersion.VERSION2,protocol=mqtt.MQTTv5)
@@ -101,6 +113,7 @@ def broker():
         assert publish("infra/camera-mqtt","factory/ot/heater"),"unauthorized publication accepted"
         print("PASS real Mosquitto mTLS and per-CN topic ACL")
     finally:
+        subprocess.run(["docker","logs",name],check=False)
         subprocess.run(["docker","rm","-f",name],check=False)
         stop(p)
 
