@@ -34,7 +34,7 @@
 
 - name: Install persistent link service
   ansible.builtin.template:
-    src: "{{ playbook_dir }}/{{ '../' if playbook_dir.endswith('/tests') else '' }}templates/links.service.j2"
+    src: "{{ network_templates }}/links.service.j2"
     dest: /etc/systemd/system/iiot-s2-links.service
     mode: '0644'
     owner: root
@@ -42,7 +42,7 @@
 
 - name: Install OpenFlow policy for the OT device ports
   ansible.builtin.template:
-    src: "{{ playbook_dir }}/{{ '../' if playbook_dir.endswith('/tests') else '' }}templates/access.flows.j2"
+    src: "{{ network_templates }}/access.flows.j2"
     dest: /etc/iiot-s2.flows
     mode: '0644'
     owner: root

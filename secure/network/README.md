@@ -1,17 +1,41 @@
-# Scenario 2 network runbook
+# Scenario 2 • 802.1Q network runbook
 
-Two host-local Ansible entry points in the parent reuse the pinned host and OVS
-playbooks and inventories. Debian runs the virtual OT devices and cloud.
-The Pi is the application gateway. No extra VM, phone AP or routed DMZ.
-The Pi terminates MQTT and originates a separate authenticated connection
-to the cloud. The Wazuh manager is external and unchanged.
+Apply locally on the Debian VM (simulation and cloud) and on the Pi.
+VXLAN is the simulated wire only. The dedicated 192.168.10.2 ↔ .1
+Ethernet underlay carries UDP 4789 from the configured peer. Use a
+1500-byte IPv4 underlay and 1446-byte inner MTU to accommodate 802.1Q.
 
-| Path | Allowed lab traffic |
-|---|---|
-| Pi eth0 192.168.10.1/24 ↔ Debian enp0s8 192.168.10.2/24 | VXLAN UDP 4789 only from the configured peer. SSH remains subject to host policy |
-| br-sim VNI 100 MTU 1450 | .50/.51/.52 → 172.30.88.1:1883, Pi and br-iiot-s2 → 172.30.88.20/.21/.30/.31:5020 |
-| br-cloud VNI 200 MTU 1450 | Pi and br-iiot-s2 → 172.30.99.2:1884. The Pi masquerades container traffic as 172.30.99.1 |
-| Debian management | Compose management 172.30.89.0/24, block new routed access across its boundary. HTTPS on loopback 8080 and 1880 |
+| VLAN | Prefix | Placement and role |
+|---|---|---|
+| 10 | 172.30.88.0/24 | Protected access ports for .20, .21, .30, .31. Pi br-sim .1 |
+| 20 | 172.30.20.0/24 | Process controller .40, Pi iiot-ctrl20 .1 |
+| 30 | 172.30.30.0/24 | Camera .50, environment .51, energy .52, Pi iiot-iot30 .1 |
+| 40 | 172.30.40.0/24 | Pi Docker bridge br-iiot-s2, local DMZ. Broker .10, collector .11, forwarder .12 |
+| 50 | 172.30.89.0/24 | Debian Docker bridge br-iiot-mgmt, local simulation management. Console .10 and plant .40 |
+| 60 | 172.30.99.0/24 | Cloud broker .2, Pi .1 on br-cloud |
+
+The OT tunnel (vxlan0, VNI 100) trunks only 10,20,30. Debian br-sim
+LOCAL is parked on unused VLAN 4094. The cloud wire (vxlan1, VNI 200)
+trunks only 60. Both local Docker bridges use Linux bridge VLAN filtering
+and an untagged default PVID, 40 or 50. Neither extends onto the trunks.
+There is no separate DMZ VM. The DMZ shares the Pi kernel.
+
+### Allowed traffic
+
+- Controller → four field devices TCP 5020 through the Pi, with a specific
+  return route on the devices. Devices have no default OT route. Debian uses
+  protected OVS ports and OpenFlow matching each reserved ofport, MAC, IP and
+  TCP direction. ARP is allowed for each configured source.
+- IoT publishers → 172.30.88.1:1883, DNAT to the DMZ broker. Existing PKI
+  server names and addresses remain valid. Within the DMZ only collector
+  and forwarder may initiate MQTT to the broker. Only the collector can
+  poll field devices and only the forwarder can initiate cloud MQTT from
+  that bridge. The Pi itself can probe those same services.
+- Forwarder → cloud .2:1884 via Pi masquerading. No direct OT ↔ cloud routing.
+- Management peers use the existing HTTPS simulation APIs on TCP 8000.
+  Only the console, plant and specific physical-model dependencies are
+  allowed to initiate those requests. Management and Node-RED UIs stay
+  bound to loopback (8080 and 1880). Existing Wazuh uplink is unchanged.
 
 ## Before applying
 
@@ -24,9 +48,17 @@ interfaces or bridge names shared with other workloads. Reserve both OVS
 bridges, tunnel names and host UDP 4789 exclusively for this lab. Use the
 Debian local console and Pi console or Wi-Fi SSH. Do not run over the link
 being configured. Stop Scenario 1 workloads including any phone receiver.
-If upgrading a running secure gateway, use its secure/lifecycle.sh down
-with its existing PKI bundle first so Compose recreates the default network
-as br-iiot-s2. Keep volumes. Check no unrelated interface owns that name.
+Before updating a running PKI profile, stop the applications with their old
+secure/lifecycle.sh down commands and existing bundle paths. Retain volumes.
+Use Docker Compose 2.24.4+ with !override support, rootful Docker on both
+hosts for lab bridges and the iptables backend with DOCKER-USER and IPv4
+forwarding enabled on the Pi. The cloud can still use rootless Docker.
+Reserve the table names inet iiot_s2 and bridge iiot_s2_l2, OpenFlow cookie
+0x5102 and ports 1020/1021/1030/1031/1040/1050/1051/1052. Keep the two OVS
+bridges standalone and free of foreign flows. Reserve the prefixes above.
+If Pi hardening was applied before this VLAN change, roll it back with its
+down and reset playbooks, then apply the updated hardening profile and test
+a second SSH session before confirming. Its old DNAT rules block VLAN 30.
 
 Use the same parent revision on both hosts. From the project root on Debian
 run git submodule update --init --recursive. On the Pi only the gateway
@@ -85,7 +117,10 @@ Stop secure workloads first. From secure/network use the matching inventory:
     # On Debian instead
     ansible-playbook "${deb[@]}" down.yaml -K -e confirm_remove_policy=true
 
-This removes just the additional policy and its unit. It keeps shared Ethernet,
+This removes the VLAN policy, gateway VLAN interfaces, empty Docker network,
+OpenFlow rules and routing exceptions. It restores shared OVS ports to their
+untagged baseline. Reapply the original OVS up plays to restore MTU 1450
+before Scenario 1. It keeps shared Ethernet,
 OVS, cloud guard, IDS mirrors, volumes and Pi hardening. For a full lab
 teardown follow the individual ovs-host and host down playbooks only after
 detaching workloads and mirrors. There is no automatic distributed rollback.
@@ -95,9 +130,10 @@ If deployment stops, check the last task and verify both sides before startup.
 
 Keep the physical link isolated. VXLAN alone provides no encryption or
 peer authentication. Use the secure PKI applications. IP filters cannot
-authenticate individual containers. The host policy does not inspect
-OVS-switched device-to-device frames, traffic within a Docker bridge, or
-other host services on management interfaces. The process controller still
-talks directly to its devices. This is host and routed segmentation, not
-per-device isolation. This runbook leaves Wi-Fi, SSH settings, internet
-routes, the external manager and the Scenario 1 launcher unchanged.
+authenticate individual containers. After reboot or any OT container recreation rerun the secure
+application launcher to attach the transient veth pairs. Verify again after
+restarting OVS or Docker. No hardware VLAN support is required for simulated
+links. The Pi sees routed traffic, not every local management exchange.
+Keep SSH policies, Wi-Fi, host isolation and certificate renewal under
+separate management. The physical hosts and their Docker administrators
+remain trusted. A compromised host can change its switch policy.

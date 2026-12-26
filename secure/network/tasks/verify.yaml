@@ -1,9 +1,11 @@
 - name: Verify the direct underlay route
+  tags: [physical]
   ansible.builtin.command: ip -4 -j route get {{ tunnel_remote_ip }}
   register: link_route
   changed_when: false
 
 - name: Check interface and source
+  tags: [physical]
   ansible.builtin.assert:
     that:
       - (link_route.stdout | from_json)[0].dev == ifname
@@ -17,7 +19,7 @@
 
 - name: Check installed files against templates
   ansible.builtin.template:
-    src: "../templates/{{ item.src }}"
+    src: "{{ network_templates }}/{{ item.src }}"
     dest: "{{ item.dest }}"
     owner: root
     group: root
@@ -34,8 +36,13 @@
   register: current_rules
   changed_when: false
 
+- name: Read bridge policy
+  ansible.builtin.command: /usr/sbin/nft -s list table bridge iiot_s2_l2
+  register: bridge_rules
+  changed_when: false
+
 - name: Compare live rules with last deployment
   ansible.builtin.command: cat /etc/iiot-s2.snapshot
   register: snapshot
   changed_when: false
-  failed_when: snapshot.rc != 0 or current_rules.stdout != snapshot.stdout
+  failed_when: snapshot.rc != 0 or current_rules.stdout_lines + bridge_rules.stdout_lines != snapshot.stdout_lines

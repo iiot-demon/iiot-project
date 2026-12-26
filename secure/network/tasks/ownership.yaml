@@ -30,4 +30,4 @@
     that: >-
       (paths.results[0].stat.exists and marker.stdout == '# Scenario 2. Filter the original tuples before Docker DNAT.')
       or (paths.results | selectattr('stat.exists') | list | length == 0
-      and 'table inet iiot_s2' not in tables.stdout_lines)
+      and 'table inet iiot_s2' not in tables.stdout_lines and 'table bridge iiot_s2_l2' not in tables.stdout_lines)

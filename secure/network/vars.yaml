@@ -1,3 +1,4 @@
+network_templates: "{{ playbook_dir }}/templates"
 local_bridge: "{{ 'br-iiot-s2' if pi_side else 'br-iiot-mgmt' }}"
 local_pvid: "{{ 40 if pi_side else 50 }}"
 local_subnet: "{{ '172.30.40.0/24' if pi_side else '172.30.89.0/24' }}"

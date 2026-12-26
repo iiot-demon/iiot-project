@@ -22,6 +22,9 @@
     - name: Remove dedicated table only
       ansible.builtin.command: /usr/sbin/nft delete table inet iiot_s2
       when: "'table inet iiot_s2' in tables.stdout_lines"
+    - name: Remove dedicated bridge policy
+      ansible.builtin.command: /usr/sbin/nft delete table bridge iiot_s2_l2
+      when: "'table bridge iiot_s2_l2' in tables.stdout_lines"
     - name: Remove policy files
       ansible.builtin.file:
         path: "{{ item.item }}"

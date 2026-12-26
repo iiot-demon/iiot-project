@@ -55,3 +55,28 @@ table inet iiot_s2 {
     oifname @lab_links counter drop
   }
 }
+
+# Filter switched frames on the local Docker bridge as well as routed packets.
+table bridge iiot_s2_l2
+flush table bridge iiot_s2_l2
+table bridge iiot_s2_l2 {
+  chain switched {
+    type filter hook forward priority -10; policy accept;
+{% if pi_side %}
+    meta ibrname != "br-iiot-s2" return
+{% else %}
+    meta ibrname != "br-iiot-mgmt" return
+{% endif %}
+    ether type arp accept
+    ct state established,related accept
+{% if pi_side %}
+    ip saddr { 172.30.40.11, 172.30.40.12 } ip daddr 172.30.40.10 tcp dport 1883 counter accept
+{% else %}
+    ip saddr 172.30.89.10 ip daddr { 172.30.89.20, 172.30.89.21, 172.30.89.30, 172.30.89.31, 172.30.89.50, 172.30.89.51, 172.30.89.52 } tcp dport 8000 counter accept
+    ip saddr 172.30.89.40 ip daddr { 172.30.89.20, 172.30.89.21, 172.30.89.30, 172.30.89.31 } tcp dport 8000 counter accept
+    ip saddr 172.30.89.51 ip daddr 172.30.89.50 tcp dport 8000 counter accept
+    ip saddr 172.30.89.52 ip daddr { 172.30.89.30, 172.30.89.51 } tcp dport 8000 counter accept
+{% endif %}
+    counter drop
+  }
+}
