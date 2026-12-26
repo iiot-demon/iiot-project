@@ -2,8 +2,6 @@
   gather_facts: false
   become: true
   vars_files: [../vars.yaml]
-  vars:
-    network_templates: "{{ playbook_dir }}/../templates"
   tasks:
     - ansible.builtin.assert:
         that: lookup('env','GITHUB_ACTIONS') == 'true'

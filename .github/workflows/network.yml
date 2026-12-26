@@ -45,7 +45,8 @@ jobs:
             if [ "$side" = debian ]; then
               inv=(-i ../../iiot-lab-infra/debian-host/host.ini -i ../../iiot-lab-infra/ovs-host/inventory.ini)
             fi
-            ansible-playbook "${inv[@]}" tests/lab.yaml --skip-tags physical -e "{\"pi_side\":$(test "$side" = pi && echo true || echo false)}"
+            ansible-playbook "${inv[@]}" tests/lab.yaml -e "network_templates=$PWD/templates" --skip-tags physical -e "{\"pi_side\":$(test "$side" = pi && echo true || echo false)}"
+            bash tests/local-vlan.sh "$side"
             if [ "$side" = debian ]; then
               sudo ovs-vsctl add-port br-sim iiot-ot20 tag=10 vlan_mode=access protected=true -- set Interface iiot-ot20 type=internal ofport_request=1020
               sudo ovs-appctl ofproto/trace br-sim 'in_port=1020,tcp,dl_src=02:42:ac:1e:58:14,nw_src=172.30.88.20,nw_dst=172.30.20.40,tp_src=5020' | tee /tmp/trace
