@@ -7,7 +7,7 @@
 
 - name: Validate policy before installing
   ansible.builtin.template:
-    src: ../templates/zones.nft.j2
+    src: "{{ playbook_dir }}/{{ '../' if playbook_dir.endswith('/tests') else '' }}templates/zones.nft.j2"
     dest: /etc/iiot-s2.nft
     owner: root
     group: root
@@ -16,7 +16,7 @@
 
 - name: Persist the network policy
   ansible.builtin.template:
-    src: ../templates/zones.service.j2
+    src: "{{ playbook_dir }}/{{ '../' if playbook_dir.endswith('/tests') else '' }}templates/zones.service.j2"
     dest: /etc/systemd/system/iiot-s2.service
     owner: root
     group: root

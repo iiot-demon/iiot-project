@@ -1,0 +1,74 @@
+- name: Inspect Docker-owned zone
+  ansible.builtin.command: docker -H unix:///var/run/docker.sock network inspect {{ local_network }}
+  register: zone_net
+  changed_when: false
+  failed_when: zone_net.rc != 0 and 'not found' not in zone_net.stderr and 'No such network' not in zone_net.stderr
+
+- name: Refuse foreign or incompatible Docker networks
+  ansible.builtin.assert:
+    that:
+      - net.Labels.get('iiot.s2','') == 'managed'
+      - net.Options['com.docker.network.bridge.name'] == local_bridge
+      - net.IPAM.Config[0].Subnet == local_subnet
+      - net.Driver == 'bridge'
+      - net.Containers | length == 0
+    fail_msg: Stop workloads before network maintenance. Never overwrite another project's network.
+  vars:
+    net: "{{ (zone_net.stdout | from_json)[0] }}"
+  when: zone_net.rc == 0
+
+- name: Inspect VLAN state on shared ports
+  ansible.builtin.command: ovs-vsctl --if-exists get Port {{ item.port }} vlan_mode tag trunks external_ids
+  loop: "{{ shared_ports + (router_ports if pi_side else []) }}"
+  register: before_ports
+  changed_when: false
+
+- name: Only claim untagged baseline ports or our existing configuration
+  ansible.builtin.assert:
+    that: >-
+      ('iiot_s2=managed' in item.stdout) or
+      (item.item in shared_ports and item.stdout_lines[:3] == ['[]','[]','[]']) or
+      (item.item in router_ports and item.stdout == '') or
+      (removing | default(false) and item.stdout == '')
+  loop: "{{ before_ports.results }}"
+  loop_control:
+    label: "{{ item.item.port }}"
+
+- name: Refuse controller-managed switches
+  ansible.builtin.command: ovs-vsctl get-controller {{ item }}
+  loop: [br-sim, br-cloud]
+  register: controllers
+  changed_when: false
+  failed_when: controllers.rc != 0 or controllers.stdout != ''
+
+- name: Require detached OT endpoints and reserve router names
+  ansible.builtin.command: ovs-vsctl list-ports {{ item.bridge }}
+  register: ports_present
+  loop:
+    - {bridge: br-sim, allowed: "{{ ['vxlan0','iiot-ctrl20','iiot-iot30','iiot-ids-ot'] if pi_side else ['vxlan0'] }}"}
+    - {bridge: br-cloud, allowed: "{{ ['vxlan1','iiot-ids-cloud'] if pi_side else ['vxlan1'] }}"}
+  changed_when: false
+  failed_when: ports_present.rc != 0 or ports_present.stdout_lines | difference(item.allowed) | length > 0
+
+- name: Check ownership of persistent files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/etc/systemd/system/iiot-s2-links.service, /etc/iiot-s2.flows]
+  register: link_files
+
+- name: Reject symlinks or unrelated files
+  ansible.builtin.assert:
+    that: not item.stat.exists or (item.stat.isreg and item.stat.uid == 0 and not item.stat.islnk)
+  loop: "{{ link_files.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Check managed unit header
+  ansible.builtin.command: head -n 1 /etc/systemd/system/iiot-s2-links.service
+  register: link_marker
+  changed_when: false
+  failed_when: link_marker.rc != 0 or link_marker.stdout != '# Managed by iiot-s2'
+  when: link_files.results[0].stat.exists
+
+- ansible.builtin.assert:
+    that: not link_files.results[1].stat.exists or (not pi_side and link_files.results[0].stat.exists)

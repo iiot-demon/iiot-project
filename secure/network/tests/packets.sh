@@ -8,7 +8,7 @@ for side in pi debian; do
   ip netns add "$peer"
   trap 'ip netns del "$ns"; ip netns del "$peer"' EXIT
   if [[ $side == pi ]]; then
-    dev=br-sim; localip=172.30.88.1; allowed=172.30.88.50; denied=172.30.88.20; port=1883
+    dev=iiot-iot30; localip=172.30.30.1; allowed=172.30.30.50; denied=172.30.30.20; port=1883
   else
     dev=br-cloud; localip=172.30.99.2; allowed=172.30.99.1; denied=172.30.99.3; port=1884
   fi
@@ -18,6 +18,11 @@ for side in pi debian; do
   ip -n "$peer" addr add "$allowed/24" dev client
   ip -n "$peer" addr add "$denied/24" dev client
   ip -n "$peer" link set client up
+  if [[ $side == pi ]]; then
+    ip -n "$ns" addr add 172.30.88.1/32 dev "$dev"
+    ip -n "$peer" route add 172.30.88.1 via "$localip"
+    localip=172.30.88.1
+  fi
   ip netns exec "$ns" nft -f "/tmp/$side.nft"
   ip netns exec "$ns" python3 -c 'import socket,sys,time
 sockets=[]

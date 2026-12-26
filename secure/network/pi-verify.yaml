@@ -1,10 +1,13 @@
 - import_playbook: pi-check.yaml
 - import_playbook: ../../iiot-lab-gateway/raspberry-host/playbooks/verify.yaml
 - import_playbook: ../../iiot-lab-gateway/ovs-host/playbooks/verify.yaml
+  vars: {ot_mtu: 1446, cloud_mtu: 1446}
 - hosts: localhost
   gather_facts: false
   become: true
+  vars_files: [vars.yaml]
   vars:
     pi_side: true
   tasks:
     - ansible.builtin.import_tasks: tasks/verify.yaml
+    - ansible.builtin.import_tasks: tasks/verify-links.yaml

@@ -1,0 +1,10 @@
+- hosts: localhost
+  gather_facts: false
+  become: true
+  vars_files: [../vars.yaml]
+  tasks:
+    - ansible.builtin.assert:
+        that: lookup('env','GITHUB_ACTIONS') == 'true'
+    - ansible.builtin.import_tasks: ../tasks/apply.yaml
+    - ansible.builtin.import_tasks: ../tasks/links.yaml
+    - ansible.builtin.import_tasks: ../tasks/verify-links.yaml

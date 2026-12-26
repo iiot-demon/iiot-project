@@ -1,0 +1,57 @@
+- ansible.builtin.import_tasks: inspect-links.yaml
+- name: Require Docker routing chain on the Pi
+  ansible.builtin.command: iptables -w 5 -S DOCKER-USER
+  changed_when: false
+  when: pi_side
+
+- name: Check IPv4 forwarding on the gateway
+  ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+  changed_when: false
+  register: forwarding
+  failed_when: forwarding.rc != 0 or forwarding.stdout != '1'
+  when: pi_side
+
+- name: Create the local VLAN bridge through rootful Docker
+  ansible.builtin.command: >-
+    docker -H unix:///var/run/docker.sock network create --driver bridge
+    --label iiot.s2=managed --subnet {{ local_subnet }}
+    -o com.docker.network.bridge.name={{ local_bridge }}
+    -o com.docker.network.driver.mtu=1446 {{ local_network }}
+  when: zone_net.rc != 0
+
+- name: Install gateway access interfaces
+  ansible.builtin.command: >-
+    ovs-vsctl --may-exist add-port br-sim {{ item.port }}
+    -- set Interface {{ item.port }} type=internal mtu_request=1446
+    -- set Port {{ item.port }} vlan_mode=access tag={{ item.vids }} external_ids:iiot_s2=managed
+  loop: "{{ router_ports if pi_side else [] }}"
+
+- name: Apply explicit trunk lists and local access VLANs
+  ansible.builtin.command: >-
+    ovs-vsctl set Port {{ item.port }} vlan_mode={{ item.mode }}
+    {{ 'tag=' if item.mode == 'access' else 'trunks=' }}{{ item.vids }} external_ids:iiot_s2=managed
+  loop: "{{ shared_ports }}"
+
+- name: Install persistent link service
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/{{ '../' if playbook_dir.endswith('/tests') else '' }}templates/links.service.j2"
+    dest: /etc/systemd/system/iiot-s2-links.service
+    mode: '0644'
+    owner: root
+    group: root
+
+- name: Install OpenFlow policy for the OT device ports
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/{{ '../' if playbook_dir.endswith('/tests') else '' }}templates/access.flows.j2"
+    dest: /etc/iiot-s2.flows
+    mode: '0644'
+    owner: root
+    group: root
+  when: not pi_side
+
+- name: Activate access policy before applications start
+  ansible.builtin.systemd_service:
+    name: iiot-s2-links.service
+    enabled: true
+    daemon_reload: true
+    state: restarted

@@ -1,0 +1,13 @@
+local_bridge: "{{ 'br-iiot-s2' if pi_side else 'br-iiot-mgmt' }}"
+local_pvid: "{{ 40 if pi_side else 50 }}"
+local_subnet: "{{ '172.30.40.0/24' if pi_side else '172.30.89.0/24' }}"
+local_network: "{{ 'iiot-s2-dmz' if pi_side else 'iiot-s2-management' }}"
+shared_ports:
+  - {port: vxlan0, mode: trunk, vids: '10,20,30'}
+  - {port: vxlan1, mode: trunk, vids: '60'}
+  - {port: br-sim, mode: access, vids: "{{ '10' if pi_side else '4094' }}"}
+  - {port: br-cloud, mode: access, vids: '60'}
+router_ports:
+  - {port: iiot-ctrl20, mode: access, vids: '20', address: 172.30.20.1/24}
+  - {port: iiot-iot30, mode: access, vids: '30', address: 172.30.30.1/24}
+field_ips: [172.30.88.20, 172.30.88.21, 172.30.88.30, 172.30.88.31]

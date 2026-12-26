@@ -1,0 +1,18 @@
+{# VLAN admission and protected-port isolation are performed by NORMAL. #}
+{% for last in [20,21,30,31,40,50,51,52] %}
+{% set addr = '172.30.' ~ (88 if last < 40 else 20 if last == 40 else 30) ~ '.' ~ last %}
+{% set mac = '02:42:ac:1e:58:%02x' | format(last) %}
+{% set match = 'cookie=0x5102,priority=32000,in_port=' ~ (1000+last) ~ ',dl_src=' ~ mac %}
+{{ match }},arp,arp_sha={{ mac }},arp_spa={{ addr }},actions=NORMAL
+{% if last < 40 %}
+{{ match }},tcp,nw_src={{ addr }},nw_dst=172.30.88.1,tp_src=5020,actions=NORMAL
+{{ match }},tcp,nw_src={{ addr }},nw_dst=172.30.20.40,tp_src=5020,actions=NORMAL
+{% elif last == 40 %}
+{% for target in field_ips %}
+{{ match }},tcp,nw_src={{ addr }},nw_dst={{ target }},tp_dst=5020,actions=NORMAL
+{% endfor %}
+{% else %}
+{{ match }},tcp,nw_src={{ addr }},nw_dst=172.30.88.1,tp_dst=1883,actions=NORMAL
+{% endif %}
+cookie=0x5102,priority=31000,in_port={{ 1000+last }},actions=drop
+{% endfor %}

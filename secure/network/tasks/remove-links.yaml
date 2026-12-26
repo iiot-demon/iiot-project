@@ -1,0 +1,31 @@
+- ansible.builtin.import_tasks: inspect-links.yaml
+  vars:
+    removing: true
+- name: Stop the link service and remove its runtime rules
+  ansible.builtin.systemd_service:
+    name: iiot-s2-links.service
+    enabled: false
+    state: stopped
+  when: link_files.results[0].stat.exists
+- name: Remove gateway VLAN access interfaces
+  ansible.builtin.command: ovs-vsctl --if-exists del-port br-sim {{ item.item.port }}
+  loop: "{{ before_ports.results }}"
+  when: item.item in router_ports and 'iiot_s2=managed' in item.stdout
+  loop_control:
+    label: "{{ item.item.port }}"
+- name: Restore shared OVS ports to the untagged baseline
+  ansible.builtin.command: >-
+    ovs-vsctl clear Port {{ item.item.port }} vlan_mode tag trunks
+    -- remove Port {{ item.item.port }} external_ids iiot_s2
+  loop: "{{ before_ports.results }}"
+  when: item.item in shared_ports and 'iiot_s2=managed' in item.stdout
+  loop_control:
+    label: "{{ item.item.port }}"
+- name: Remove the empty local Docker network
+  ansible.builtin.command: docker -H unix:///var/run/docker.sock network rm {{ local_network }}
+  when: zone_net.rc == 0
+- name: Remove managed service files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: [/etc/iiot-s2.flows, /etc/systemd/system/iiot-s2-links.service]
