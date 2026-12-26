@@ -13,8 +13,7 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y nftables
-          pip install 'ansible-core>=2.18,<2.20'
-          ansible-galaxy collection install community.general
+          pip install 'ansible>=11,<13'
       - working-directory: secure/network
         run: |
           for side in pi debian; do
@@ -31,3 +30,4 @@ jobs:
             ansible localhost "${inv[@]}" -m template -a "src=templates/zones.nft.j2 dest=/tmp/$side.nft" -e "{\"pi_side\":$(test "$side" = pi && echo true || echo false)}"
             sudo unshare -n bash -ec "nft -f /tmp/$side.nft; nft -f /tmp/$side.nft; nft -s list table inet iiot_s2"
           done
+          sudo bash tests/packets.sh
