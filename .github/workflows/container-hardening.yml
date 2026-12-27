@@ -36,7 +36,11 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends docker-ce-rootless-extras
           fi
-          sudo systemctl disable --now docker.service docker.socket
+          sudo systemctl disable --now docker.socket
+          sudo systemctl disable --now docker.service
+          ! systemctl is-active --quiet docker.socket
+          ! systemctl is-active --quiet docker.service
+          sudo rm -f /var/run/docker.sock # stale socket on disposable runner only
           sudo loginctl enable-linger "$(id -un)"
           export XDG_RUNTIME_DIR="/run/user/$(id -u)"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
@@ -47,7 +51,8 @@ jobs:
           fi
           dockerd-rootless-setuptool.sh install --force
           docker context use rootless
-          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          docker info --format '{{json .SecurityOptions}}' | tee /tmp/iiot-security-options | grep -q name=rootless
+          cat /tmp/iiot-security-options
           test ! -S /var/run/docker.sock
           echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"

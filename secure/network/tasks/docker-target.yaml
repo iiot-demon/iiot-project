@@ -9,4 +9,4 @@
 
 - name: Preserve the selected local Docker endpoint
   ansible.builtin.set_fact:
-    iiot_docker: "{{ (docker_target.stdout | from_json) if not pi_side else {'socket': 'unix:///var/run/docker.sock', 'rootless': false, 'uid': 0, 'pidfile': ''} }}"
+    iiot_docker: "{{ (docker_target.stdout | from_json) if not pi_side else {'socket': 'unix:///var/run/docker.sock', 'rootless': false, 'uid': 0} }}"
