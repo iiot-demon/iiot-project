@@ -119,18 +119,6 @@ jobs:
           sudo ip addr add 172.30.99.2/24 dev br-cloud
           export IIOT_PKI_DIR="$RUNNER_TEMP/iiot-container/state/deploy/cloud"
           cd iiot-lab-cloud
-          docker build -f mosquitto/Dockerfile.secure -t iiot-cloud-broker-s2:local mosquitto
-          docker run --rm --network none --user 1883:1883 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            --entrypoint sh iiot-cloud-broker-s2:local -ec 'id; ls -ld /etc /etc/iiot; ls -l /etc/iiot; test -r /etc/iiot/mosquitto.conf; test -r /etc/iiot/secure.acl; head -n1 /etc/iiot/mosquitto.conf'
-          # Temporary diagnostic: trace file opens/stat only, never key contents.
-          docker build -t iiot-cloud-broker-trace:ci - <<'EOF'
-          FROM iiot-cloud-broker-s2:local
-          USER 0
-          RUN apt-get update && apt-get install -y --no-install-recommends strace && rm -rf /var/lib/apt/lists/*
-          USER 1883:1883
-          EOF
-          docker run --rm --network none --user 1883:1883 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            --entrypoint /usr/bin/strace iiot-cloud-broker-trace:ci -f -e trace=open,openat,openat2,newfstatat,fstat,statx /usr/sbin/mosquitto -c /etc/iiot/mosquitto.conf || true
           ansible-playbook -i localhost, -c local hardening/playbooks/containers-up.yaml
           ansible-playbook -i localhost, -c local hardening/playbooks/containers-verify.yaml
           op="$RUNNER_TEMP/iiot-container/state/deploy/operator/operator"
@@ -165,6 +153,7 @@ jobs:
           docker ps -a || true
           if [ "${{ matrix.side }}" = infra ]; then
             systemctl --user status docker --no-pager || true
+            sudo journalctl -k --no-pager -g 'apparmor="DENIED"' | tail -40 || true
             sudo journalctl -u iiot-s2-links.service -u iiot-ot-containers.service -n 100 --no-pager || true
           fi
           for id in $(docker ps -aq --filter label=com.docker.compose.project); do docker logs --tail 25 "$id" || true; done
