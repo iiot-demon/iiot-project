@@ -11,7 +11,7 @@ pki="${IIOT_PKI_HOME:-$HOME/.local/share/iiot-pki}"
 usage() {
   cat <<'HELP'
 Usage: bash up.sh [prepare|insecure|secure|verify|rollback|update-pi] [--gateway-host HOST] [--gateway-user USER] [--gateway-repo PATH]
-update-pi Send the pinned gateway revision over SSH to a clean Pi checkout.
+update-pi Skip an up-to-date Pi, otherwise send the pinned revision to a clean checkout.
 prepare   Check/start installed prerequisites on Debian and Pi.
 insecure  Default. Start Scenario 1 including phone AP and live telemetry.
 secure    Check PKI, stop prior lab workloads, apply both secure networks and start Scenario 2.
@@ -46,13 +46,34 @@ pin=$(git rev-parse HEAD:iiot-lab-gateway)
 # A detached checkout leaves all Pi branches where the operator left them.
 if [[ $mode == update-pi ]]; then
   stage=update-pi
+  pi_ssh=(ssh -T -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$user@$host")
+  check=$(cat <<'REMOTE'
+set -eu
+if git cat-file -e "$expected^{commit}" 2>/dev/null && git merge-base --is-ancestor "$expected" HEAD; then
+  echo current
+  exit 0
+fi
+edits=$(git status --porcelain --untracked-files=no)
+if [ -n "$edits" ]; then
+  echo "Pi has tracked edits. Review git status before updating." >&2
+  exit 1
+fi
+echo transfer
+REMOTE
+)
+  remote="cd -- '$remote_repo' && expected='$pin' || exit 1"
+  # Probe before creating a bundle. An early SSH exit would break the Git pipe.
+  state=$("${pi_ssh[@]}" "$remote
+$check" </dev/null)
+  case "$state" in
+    current) echo '[OK] Pi already contains the pinned revision. Nothing changed.'; exit 0 ;;
+    transfer) ;;
+    *) fail 'Unexpected response checking the Pi checkout.' ;;
+  esac
   [[ $(git -C iiot-lab-gateway rev-parse HEAD) == "$pin" ]] ||
     fail 'Run git submodule update --init iiot-lab-gateway on Debian first.'
   receiver=$(cat <<'REMOTE'
 set -eu
-[ -z "$(git status --porcelain --untracked-files=no)" ] || {
-  echo "Pi has tracked edits. Review git status before updating." >&2; exit 1;
-}
 bundle=$(mktemp)
 trap 'rm -f -- "$bundle"' EXIT
 cat > "$bundle"
@@ -65,12 +86,16 @@ fi
 git merge-base --is-ancestor HEAD "$expected" || {
   echo "Pi history diverged. Review local commits before switching." >&2; exit 1;
 }
+# Recheck in case the worktree changed during transfer.
+edits=$(git status --porcelain --untracked-files=no)
+[ -z "$edits" ] || {
+  echo "Pi has tracked edits. Review git status before updating." >&2; exit 1;
+}
 git switch --detach --no-overwrite-ignore "$expected"
 REMOTE
 )
   git -C iiot-lab-gateway bundle create - HEAD |
-    ssh -T -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$user@$host" \
-      "cd -- '$remote_repo' && expected='$pin' || exit 1
+    "${pi_ssh[@]}" "$remote
 $receiver"
   echo "[OK] Pi checkout includes $pin. No services were changed."
   exit 0

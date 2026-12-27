@@ -157,20 +157,38 @@ class LauncherTests(unittest.TestCase):
                 tool = root / name
                 tool.write_text('#!/bin/bash\n' + ('exec sh -c "${!#}"\n' if name == 'ssh' else 'exit 1\n'))
                 tool.chmod(0o755)
+            trace = root / "git.trace"
             def update():
+                trace.write_text("")
                 master, slave = pty.openpty()
                 try:
                     return subprocess.run(["bash", str(root / "up.sh"), "update-pi", "--gateway-repo", "pi"],
                         stdin=slave, capture_output=True, timeout=15, text=True,
-                        env={**os.environ, "PATH": tmp + ":" + os.environ["PATH"]})
+                        env={**os.environ, "PATH": tmp + ":" + os.environ["PATH"], "GIT_TRACE": str(trace)})
                 finally:
                     os.close(master)
                     os.close(slave)
             (remote / "stage").write_text("my edits")
-            self.assertNotEqual(update().returncode, 0)
+            result = update()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Pi has tracked edits", result.stderr)
+            self.assertNotIn("bundle create", trace.read_text())
             self.assertEqual((remote / "stage").read_text(), "my edits")
             (remote / "stage").write_text("before")
-            for _ in range(2):
+            for attempt in range(2):
                 result = update()
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(git(remote, "rev-parse", "HEAD"), pin)
+                self.assertEqual("bundle create" in trace.read_text(), attempt == 0)
+            # A merged gateway main includes the pin even with local deletions.
+            git(remote, "switch", "-qc", "pi-main")
+            git(remote, "commit", "-qm", "newer", "--allow-empty")
+            newer = git(remote, "rev-parse", "HEAD")
+            (remote / "stage").unlink()
+            result = update()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("already contains", result.stdout)
+            self.assertNotIn("bundle create", trace.read_text())
+            self.assertEqual(git(remote, "rev-parse", "HEAD"), newer)
+            self.assertEqual(git(remote, "branch", "--show-current"), "pi-main")
+            self.assertFalse((remote / "stage").exists())
