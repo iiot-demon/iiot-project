@@ -1,11 +1,11 @@
 # Secure scenario container hardening
 
 The existing secure launcher uses the workload repositories' local Ansible
-playbooks. It applies only to Scenario 2. First configure the
-[network](../network/README.md) and [PKI](../../pki/README.md), stop Scenario 1
-and run the existing launcher from the parent checkout on Debian:
+playbooks. It applies only to Scenario 2. Provision [PKI](../../pki/README.md) and run the
+[coordinated launcher](../../README.md) from Debian. It handles the
+Scenario 1 handover and [network](../network/README.md) before the apps.
 
-    bash secure/up.sh --gateway-repo iiot-project/iiot-lab-gateway
+    bash up.sh secure
 
 Use the existing actual gateway checkout path if different. SSH access on
 192.168.10.1 and the network design are unchanged by this change. Debian OT

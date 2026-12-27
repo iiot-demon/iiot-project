@@ -130,3 +130,47 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.ordered(calls, "stack.sh rollback", "infra down", "cloud down")
         self.assertNotIn("stack.sh insecure", calls)
+
+    def test_gateway_update_uses_bundled_pin_and_refuses_edits(self):
+        if os.geteuid() == 0:
+            self.skipTest("Run as a non-root application user")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            local, remote = root / "iiot-lab-gateway", root / "pi"
+            def git(repo, *args):
+                return subprocess.check_output(["git", "-C", str(repo), "-c", "user.name=fixture",
+                    "-c", "user.email=fixture@example.org", *args], text=True).strip()
+            for repo in (root, local):
+                repo.mkdir(exist_ok=True)
+                git(repo, "init", "-q")
+            (local / "stage").write_text("before")
+            git(local, "add", "stage")
+            git(local, "commit", "-qm", "before")
+            git(root, "clone", "-q", str(local), str(remote))
+            (local / "stage").write_text("prepared")
+            git(local, "commit", "-qam", "after")
+            pin = git(local, "rev-parse", "HEAD")
+            git(root, "update-index", "--add", "--cacheinfo", "160000," + pin + ",iiot-lab-gateway")
+            git(root, "commit", "-qm", "pin")
+            shutil.copyfile(ROOT / "up.sh", root / "up.sh")
+            for name in ("docker", "ansible-playbook", "ssh"):
+                tool = root / name
+                tool.write_text('#!/bin/bash\n' + ('exec sh -c "${!#}"\n' if name == 'ssh' else 'exit 1\n'))
+                tool.chmod(0o755)
+            def update():
+                master, slave = pty.openpty()
+                try:
+                    return subprocess.run(["bash", str(root / "up.sh"), "update-pi", "--gateway-repo", "pi"],
+                        stdin=slave, capture_output=True, timeout=15, text=True,
+                        env={**os.environ, "PATH": tmp + ":" + os.environ["PATH"]})
+                finally:
+                    os.close(master)
+                    os.close(slave)
+            (remote / "stage").write_text("my edits")
+            self.assertNotEqual(update().returncode, 0)
+            self.assertEqual((remote / "stage").read_text(), "my edits")
+            (remote / "stage").write_text("before")
+            for _ in range(2):
+                result = update()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(git(remote, "rev-parse", "HEAD"), pin)

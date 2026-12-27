@@ -39,6 +39,7 @@ jobs:
         run: |
           sudo apt-get install -y openvswitch-switch
           sudo systemctl start openvswitch-switch
+          bash tests/prepare.sh
           sudo ovs-vsctl add-br br-sim -- add-br br-cloud
           sudo ovs-vsctl add-port br-sim vxlan0 -- set Interface vxlan0 type=internal
           sudo ovs-vsctl add-port br-cloud vxlan1 -- set Interface vxlan1 type=internal

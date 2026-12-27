@@ -1,11 +1,6 @@
-# PKI transport profile (Scenario 2, incremental)
- 
-This is a **separate, opt-in** encrypted application profile for the existing
-Debian OT simulation, Raspberry Pi gateway and Debian cloud overlays. It does
-not change Scenario 1 or install network segmentation, VPNs, or a CA daemon.
-The full secure scenario remains unfinished. Run a maintenance window, stop
-the insecure application layers (retain their volumes), and keep the existing
-physical/OVS underlay configured first. Do not start the insecure launcher.
+# Scenario 2 PKI transport
+
+The [Debian launcher](../README.md) coordinates the encrypted application profile and host-specific network setup. Schedule a maintenance window for the switch.
 
 ## 1. Provision certificates once on a trusted offline machine
 
@@ -49,18 +44,16 @@ Check the full offline export before transfer:
 
 ## 2. Start the encrypted application layers
 
-First stop old insecure **application** stacks using their respective down
-playbooks. Leave host OVS overlays and existing guard active; if the host
-layers are down use Debian-host/OVS and Raspberry-host/OVS playbooks first.
-Do not remove the OT OVS bridge while Suricata is active. The scripts refuse
-existing insecure containers and missing certs. On Debian, use the normal
-Docker user for both OT and cloud (rootless is supported). The Pi uses its
-local rootful Docker daemon. Configure the [Scenario 2 network](../secure/network/README.md)
-first.
-The Pi must have the PKI gateway checkout (the project-pinned revision).
+From the Debian console as the Docker user, update the standalone gateway
+checkout and run the coordinated switch. This validates the three bundles,
+stops the insecure stacks and applies both networks before launching apps.
 
     git submodule update --init --recursive
-    bash secure/up.sh --gateway-host 192.168.10.1
+    bash up.sh update-pi
+    bash up.sh secure
+
+For manual application-only startup first prepare both secure networks,
+stop Scenario 1 apps and keep the OVS bridges and guard active.
 
 Cloud and infra may also be started locally:
 

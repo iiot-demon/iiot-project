@@ -10,7 +10,8 @@ remote_repo=iiot-lab-gateway
 pki="${IIOT_PKI_HOME:-$HOME/.local/share/iiot-pki}"
 usage() {
   cat <<'HELP'
-Usage: bash up.sh [prepare|insecure|secure|verify|rollback] [--gateway-host HOST] [--gateway-user USER] [--gateway-repo PATH]
+Usage: bash up.sh [prepare|insecure|secure|verify|rollback|update-pi] [--gateway-host HOST] [--gateway-user USER] [--gateway-repo PATH]
+update-pi Send the pinned gateway revision over SSH to a clean Pi checkout.
 prepare   Check/start installed prerequisites on Debian and Pi.
 insecure  Default. Start Scenario 1 including phone AP and live telemetry.
 secure    Check PKI, stop prior lab workloads, apply both secure networks and start Scenario 2.
@@ -20,7 +21,7 @@ Always use the normal Debian Docker user. For Pi Ethernet changes use its Wi-Fi 
 HELP
 }
 fail() { printf '[FAIL] %s\n' "$*" >&2; exit 1; }
-case ${1:-} in prepare|insecure|secure|verify|rollback) mode=$1; shift ;; esac
+case ${1:-} in prepare|insecure|secure|verify|rollback|update-pi) mode=$1; shift ;; esac
 while (( $# )); do
   case $1 in
     --gateway-host) host=${2:?Missing host}; shift 2 ;;
@@ -39,13 +40,46 @@ export COMPOSE_DISABLE_ENV_FILE=1
 if [[ -n ${DOCKER_CONTEXT:-} ]]; then unset DOCKER_HOST; fi
 stage=checkout
 trap 'rc=$?; echo "[FAIL] $mode stopped at $stage (exit $rc). Earlier changes remain. Fix this stage and retry." >&2; exit "$rc"' ERR
+pin=$(git rev-parse HEAD:iiot-lab-gateway)
+[[ $pin =~ ^[0-9a-f]{40}$ ]] || fail 'Missing gateway pin'
+# Explicit, offline-capable update. Only the pinned gateway Git history is sent.
+# A detached checkout leaves all Pi branches where the operator left them.
+if [[ $mode == update-pi ]]; then
+  stage=update-pi
+  [[ $(git -C iiot-lab-gateway rev-parse HEAD) == "$pin" ]] ||
+    fail 'Run git submodule update --init iiot-lab-gateway on Debian first.'
+  receiver=$(cat <<'REMOTE'
+set -eu
+[ -z "$(git status --porcelain --untracked-files=no)" ] || {
+  echo "Pi has tracked edits. Review git status before updating." >&2; exit 1;
+}
+bundle=$(mktemp)
+trap 'rm -f -- "$bundle"' EXIT
+cat > "$bundle"
+git fetch --no-tags --no-recurse-submodules "$bundle" HEAD
+[ "$(git rev-parse FETCH_HEAD)" = "$expected" ] || exit 1
+if git merge-base --is-ancestor "$expected" HEAD; then
+  echo 'Pi already contains the pinned revision.'
+  exit 0
+fi
+git merge-base --is-ancestor HEAD "$expected" || {
+  echo "Pi history diverged. Review local commits before switching." >&2; exit 1;
+}
+git switch --detach --no-overwrite-ignore "$expected"
+REMOTE
+)
+  git -C iiot-lab-gateway bundle create - HEAD |
+    ssh -T -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$user@$host" \
+      "cd -- '$remote_repo' && expected='$pin' || exit 1
+$receiver"
+  echo "[OK] Pi checkout includes $pin. No services were changed."
+  exit 0
+fi
 for layer in iiot-lab-infra iiot-lab-cloud iiot-lab-devices; do
   expected=$(git rev-parse "HEAD:$layer")
   [[ -e "$layer/.git" ]] && git -C "$layer" merge-base --is-ancestor "$expected" HEAD ||
     fail "Update $layer with git submodule update --init --recursive"
 done
-pin=$(git rev-parse HEAD:iiot-lab-gateway)
-[[ $pin =~ ^[0-9a-f]{40}$ ]] || fail 'Missing gateway pin'
 gateway() {
   # Only literal stage names and the locally computed CA digest cross the shell boundary.
   local arg

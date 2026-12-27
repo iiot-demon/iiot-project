@@ -65,30 +65,21 @@ If Pi hardening was applied before this VLAN change, roll it back with its
 down and reset playbooks, then apply the updated hardening profile and test
 a second SSH session before confirming. Its old DNAT rules block VLAN 30.
 
-Use the same parent revision on both hosts. From the project root on Debian
-run git submodule update --init --recursive. On the Pi only the gateway
-submodule is needed. The commands below assume a fresh checkout named
-~/iiot-project on each host. Do not reset a working tree with local changes.
+For the combined workflow, see the [launcher](../../README.md). The Pi
+needs only its independent gateway checkout. The commands below are the
+manual network maintenance steps, after stopping the application layers.
 
 ### Debian VM
 
-Check the existing daemon first with `docker context show` and `docker info`.
-For a standard rootless installation, start the existing service with
-`systemctl --user start docker` if needed. No second daemon is required.
-
-    cd ~/iiot-project/secure/network
-    infra=../../iiot-lab-infra
-    deb=(-i "$infra/debian-host/host.ini" -i "$infra/ovs-host/inventory.ini")
+    cd ~/iiot-project/iiot-lab-infra/secure/network
+    deb=(-i ../../debian-host/host.ini -i ../../ovs-host/inventory.ini)
     ansible-playbook "${deb[@]}" debian-up.yaml -K
     ansible-playbook "${deb[@]}" debian-verify.yaml -K
 
 ### Pi
 
-    cd ~/iiot-project
-    git submodule update --init iiot-lab-gateway
-    cd secure/network
-    gw=../../iiot-lab-gateway
-    pi=(-i "$gw/raspberry-host/host.ini" -i "$gw/ovs-host/host.ini")
+    cd ~/iiot-lab-gateway/secure/network
+    pi=(-i ../../raspberry-host/host.ini -i ../../ovs-host/host.ini)
     ansible-playbook "${pi[@]}" pi-up.yaml -K
     ansible-playbook "${pi[@]}" pi-verify.yaml -K
 
@@ -103,7 +94,7 @@ They do not require the other host to be online.
 Provision the [PKI](../../pki/README.md) using the existing workflow.
 On Debian from the project root, target the same Pi checkout:
 
-    bash secure/up.sh --gateway-repo iiot-project/iiot-lab-gateway
+    bash up.sh secure
 
 On the Pi in the shell with the pi array defined above:
 
