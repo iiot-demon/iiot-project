@@ -15,7 +15,9 @@ jobs:
         with:
           submodules: recursive
       - run: |
-          pip install 'ansible>=11,<13'
+          python3 -m venv "$RUNNER_TEMP/iiot-ansible"
+          "$RUNNER_TEMP/iiot-ansible/bin/pip" install 'ansible>=11,<13'
+          echo "$RUNNER_TEMP/iiot-ansible/bin" >> "$GITHUB_PATH"
           umask 077
           mkdir -p "$RUNNER_TEMP/iiot-container"
           openssl rand -hex 24 > "$RUNNER_TEMP/iiot-container/pass"
