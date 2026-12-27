@@ -8,7 +8,10 @@ and run the existing launcher from the parent checkout on Debian:
     bash secure/up.sh --gateway-repo iiot-project/iiot-lab-gateway
 
 Use the existing actual gateway checkout path if different. SSH access on
-192.168.10.1 and the network design are unchanged by this change.
+192.168.10.1 and the network design are unchanged by this change. Debian OT
+and cloud share your selected local Docker daemon (including rootless).
+Run the secure launcher as the normal Docker user. Host network and monitor
+tasks alone use Ansible become.
 
 | Layer | Container identities | Memory / CPU / PID bounds |
 |---|---|---|
@@ -36,5 +39,5 @@ gets Docker API access.
 Workload profiles are independent of Pi host-hardening's rollback transaction.
 The user must first finish storage/package recovery and confirm the host policy.
 Resource enforcement on rootless Docker requires cgroup v2 delegation; the
-verifier explicitly reports missing controllers. CI uses disposable rootful
+verifier explicitly reports missing controllers. CI exercises disposable rootless Debian OT and rootful gateway/cloud
 Docker runners; lab acceptance on the real Pi and Debian VM remains required.

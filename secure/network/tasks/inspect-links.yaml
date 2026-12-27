@@ -1,5 +1,8 @@
+- ansible.builtin.import_tasks: docker-target.yaml
+
 - name: Inspect Docker-owned zone
-  ansible.builtin.command: docker -H unix:///var/run/docker.sock network inspect {{ local_network }}
+  ansible.builtin.command:
+    argv: [env, -u, DOCKER_CONTEXT, -u, DOCKER_HOST, docker, -H, "{{ iiot_docker.socket }}", network, inspect, "{{ local_network }}"]
   register: zone_net
   changed_when: false
   failed_when: zone_net.rc != 0 and 'not found' not in zone_net.stderr and 'No such network' not in zone_net.stderr
@@ -72,3 +75,31 @@
 
 - ansible.builtin.assert:
     that: not link_files.results[1].stat.exists or (not pi_side and link_files.results[0].stat.exists)
+
+- name: Inspect rootless-specific policy files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop: [/etc/iiot-s2-rootless.py, /etc/iiot-s2-rootless.json, /etc/iiot-s2-rootless.nft]
+  register: rootless_files
+  when: not pi_side
+
+- name: Reject foreign rootless policy or a changed daemon
+  ansible.builtin.assert:
+    that:
+      - not item.stat.exists or (iiot_docker.rootless and item.stat.isreg and item.stat.uid == 0 and not item.stat.islnk and item.stat.mode in ['0500','0600','0644'])
+    fail_msg: Select the original Debian Docker daemon and remove its Scenario 2 policy before switching.
+  loop: "{{ rootless_files.results | default([]) }}"
+  when: not pi_side
+
+- name: Read existing rootless configuration
+  ansible.builtin.slurp:
+    src: /etc/iiot-s2-rootless.json
+  register: rootless_existing
+  when: not pi_side and rootless_files.results[1].stat.exists
+
+- name: Require existing rootless policy to use the same local daemon
+  ansible.builtin.assert:
+    that:
+      - (rootless_existing.content | b64decode | from_json) == iiot_docker
+  when: not pi_side and rootless_files.results[1].stat.exists

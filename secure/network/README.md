@@ -50,9 +50,14 @@ Debian local console and Pi console or Wi-Fi SSH. Do not run over the link
 being configured. Stop Scenario 1 workloads including any phone receiver.
 Before updating a running PKI profile, stop the applications with their old
 secure/lifecycle.sh down commands and existing bundle paths. Retain volumes.
-Use Docker Compose 2.24.4+ with !override support, rootful Docker on both
-hosts for lab bridges and the iptables backend with DOCKER-USER and IPv4
-forwarding enabled on the Pi. The cloud can still use rootless Docker.
+Use Docker Compose 2.24.4+ with !override support. Debian uses the current
+local Docker context for both OT and cloud, including rootless Docker. Run
+Ansible as its owning user, never with sudo on the whole playbook. Only the
+host OVS and firewall tasks escalate. The Pi still requires rootful Docker
+with the iptables backend, DOCKER-USER and IPv4 forwarding. On Debian,
+rootless management VLAN 50 and its filtering are applied inside the
+RootlessKit child network namespace; the host VLAN/OVS policy remains in place.
+Use the same Docker context for network setup, apps, verification and teardown.
 Reserve the table names inet iiot_s2 and bridge iiot_s2_l2, OpenFlow cookie
 0x5102 and ports 1020/1021/1030/1031/1040/1050/1051/1052. Keep the two OVS
 bridges standalone and free of foreign flows. Reserve the prefixes above.
@@ -66,6 +71,10 @@ submodule is needed. The commands below assume a fresh checkout named
 ~/iiot-project on each host. Do not reset a working tree with local changes.
 
 ### Debian VM
+
+Check the existing daemon first with `docker context show` and `docker info`.
+For a standard rootless installation, start the existing service with
+`systemctl --user start docker` if needed. No second daemon is required.
 
     cd ~/iiot-project/secure/network
     infra=../../iiot-lab-infra
@@ -132,7 +141,11 @@ Keep the physical link isolated. VXLAN alone provides no encryption or
 peer authentication. Use the secure PKI applications. IP filters cannot
 authenticate individual containers. After reboot or any OT container recreation rerun the secure
 application launcher to attach the transient veth pairs. Verify again after
-restarting OVS or Docker. No hardware VLAN support is required for simulated
+restarting OVS or Docker. On rootless Debian, a daemon restart may replace
+its network namespace. Secure OT containers use manual restart policy so
+they do not auto-start with missing OVS attachments. With the daemon running,
+run `sudo systemctl restart iiot-s2-links.service` and then rerun the secure
+launcher to restore the attachments and policy. No hardware VLAN support is required for simulated
 links. The Pi sees routed traffic, not every local management exchange.
 Keep SSH policies, Wi-Fi, host isolation and certificate renewal under
 separate management. The physical hosts and their Docker administrators

@@ -54,7 +54,9 @@ playbooks. Leave host OVS overlays and existing guard active; if the host
 layers are down use Debian-host/OVS and Raspberry-host/OVS playbooks first.
 Do not remove the OT OVS bridge while Suricata is active. The scripts refuse
 existing insecure containers and missing certs. On Debian, use the normal
-cloud Docker user; the OT layer and Pi use the local rootful Docker daemon.
+Docker user for both OT and cloud (rootless is supported). The Pi uses its
+local rootful Docker daemon. Configure the [Scenario 2 network](../secure/network/README.md)
+first.
 The Pi must have the PKI gateway checkout (the project-pinned revision).
 
     git submodule update --init --recursive
@@ -63,7 +65,7 @@ The Pi must have the PKI gateway checkout (the project-pinned revision).
 Cloud and infra may also be started locally:
 
     IIOT_PKI_DIR="$HOME/.local/share/iiot-pki/cloud" bash iiot-lab-cloud/secure/lifecycle.sh up
-    sudo env IIOT_PKI_DIR="$HOME/.local/share/iiot-pki/infra" IIOT_DEVICES_REPO="$PWD/iiot-lab-devices" bash iiot-lab-infra/secure/lifecycle.sh up
+    env IIOT_PKI_DIR="$HOME/.local/share/iiot-pki/infra" IIOT_DEVICES_REPO="$PWD/iiot-lab-devices" bash iiot-lab-infra/secure/lifecycle.sh up
 
 On Pi:
 
@@ -134,3 +136,4 @@ Tests generate temporary identities and use loopback only; they reject invalid
 server names, absent client certificates and unrelated protocol issuers.
 CI also checks Compose and tests actual MQTT/Modbus integration in an isolated
 runner. Live Pi/OVS acceptance and security policy validation are still required.
+

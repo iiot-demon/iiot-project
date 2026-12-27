@@ -21,7 +21,7 @@ done
 gateway_expected="$(git -C "$root" rev-parse HEAD:iiot-lab-gateway)"
 [[ $gateway_expected =~ ^[0-9a-f]{40}$ ]]
 cloud() { IIOT_PKI_DIR="$local_pki/cloud" bash "$root/iiot-lab-cloud/secure/lifecycle.sh" "$@"; }
-infra() { sudo env IIOT_PKI_DIR="$local_pki/infra" IIOT_DEVICES_REPO="$root/iiot-lab-devices" bash "$root/iiot-lab-infra/secure/lifecycle.sh" "$@"; }
+infra() { env IIOT_PKI_DIR="$local_pki/infra" IIOT_DEVICES_REPO="$root/iiot-lab-devices" bash "$root/iiot-lab-infra/secure/lifecycle.sh" "$@"; }
 gateway() {
     ssh -tt -o ConnectTimeout=10 -o StrictHostKeyChecking=yes "$user@$host"         "cd -- '$remote_repo' && git merge-base --is-ancestor '$gateway_expected' HEAD && sudo env IIOT_PKI_DIR=\"\$HOME/.local/share/iiot-pki/gateway\" bash secure/lifecycle.sh '$1'"
 }

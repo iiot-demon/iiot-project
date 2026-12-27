@@ -86,3 +86,10 @@ It does not replace the Scenario 1 launcher or claim full secure-scenario comple
 
 [Scenario 2 container hardening](secure/containers/README.md) — automatically
 applied by the secure application launcher after network and PKI setup.
+
+## Scenario 2 (secure)
+
+Follow the [network](secure/network/README.md), [PKI](pki/README.md) and
+[container hardening](secure/containers/README.md) guides. The secure launcher
+uses the current Debian Docker context for both OT and cloud, including rootless
+Docker. The Pi retains its own rootful daemon.

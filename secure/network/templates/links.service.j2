@@ -1,14 +1,24 @@
 # Managed by iiot-s2
 [Unit]
 Description=Scenario 2 VLANs and forwarding exceptions
+{% if pi_side or not iiot_docker.rootless %}
 Requires=iiot-s2.service docker.service openvswitch-switch.service
 After=iiot-s2.service docker.service openvswitch-switch.service
 PartOf=docker.service openvswitch-switch.service
+{% else %}
+Requires=iiot-s2.service openvswitch-switch.service
+After=iiot-s2.service openvswitch-switch.service user@{{ iiot_docker.uid }}.service
+PartOf=openvswitch-switch.service
+{% endif %}
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+{% if pi_side or not iiot_docker.rootless %}
 ExecStart=/usr/sbin/ip link set dev {{ local_bridge }} type bridge vlan_default_pvid {{ local_pvid }} vlan_filtering 1
+{% else %}
+ExecStart=/usr/bin/python3 /etc/iiot-s2-rootless.py apply
+{% endif %}
 {% if pi_side %}
 {% for link in router_ports %}
 ExecStart=/usr/sbin/ip link set dev {{ link.port }} mtu 1446 up

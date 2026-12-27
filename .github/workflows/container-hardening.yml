@@ -22,6 +22,27 @@ jobs:
           mkdir -p "$RUNNER_TEMP/iiot-container"
           openssl rand -hex 24 > "$RUNNER_TEMP/iiot-container/pass"
           python pki/pki.py init --out "$RUNNER_TEMP/iiot-container/state" --passphrase-file "$RUNNER_TEMP/iiot-container/pass"
+      - name: Start single rootless Docker daemon on disposable Debian-side runner
+        if: matrix.side == 'infra'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y uidmap slirp4netns docker-ce-rootless-extras
+          sudo systemctl disable --now docker.service docker.socket
+          sudo loginctl enable-linger "$(id -un)"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          for i in $(seq 1 30); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+          # Runner-only fallback if the image's rootlesskit AppArmor policy is absent.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && ! rootlesskit --net=host true; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          dockerd-rootless-setuptool.sh install --force
+          docker context use rootless
+          docker info --format '{{json .SecurityOptions}}' | grep -q name=rootless
+          test ! -S /var/run/docker.sock
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+          echo "DOCKER_CONTEXT=rootless" >> "$GITHUB_ENV"
       - name: Prepare disposable network
         if: matrix.side != 'cloud'
         working-directory: secure/network
@@ -32,7 +53,7 @@ jobs:
           sudo ovs-vsctl add-br br-sim -- add-br br-cloud
           sudo ovs-vsctl add-port br-sim vxlan0 -- set Interface vxlan0 type=internal
           sudo ovs-vsctl add-port br-cloud vxlan1 -- set Interface vxlan1 type=internal
-          sudo iptables -S DOCKER-USER || sudo iptables -N DOCKER-USER
+          if [ "${{ matrix.side }}" = gateway ]; then sudo iptables -S DOCKER-USER || sudo iptables -N DOCKER-USER; fi
           if [ "${{ matrix.side }}" = infra ]; then
             ansible-playbook -i ../../iiot-lab-infra/debian-host/host.ini -i ../../iiot-lab-infra/ovs-host/inventory.ini tests/lab.yaml -e "network_templates=$PWD/templates" --skip-tags physical -e '{"pi_side":false}'
             sudo ovs-vsctl set Interface vxlan0 type=vxlan options:remote_ip=192.0.2.23 options:key=100
@@ -58,7 +79,7 @@ jobs:
             ansible-playbook -i localhost, -c local "hardening/playbooks/containers-$op.yaml" --syntax-check
             cmd=(ansible-playbook -i localhost, -c local "hardening/playbooks/containers-$op.yaml")
             if [ "$SIDE" = gateway ]; then cmd+=(--skip-tags live-ot); fi
-            if [ "$SIDE" = cloud ]; then
+            if [ "$SIDE" != gateway ]; then
               "${cmd[@]}"
             else
               sudo env PATH="$PATH" IIOT_PKI_DIR="$IIOT_PKI_DIR" IIOT_DEVICES_REPO="$IIOT_DEVICES_REPO" "${cmd[@]}"
@@ -78,6 +99,21 @@ jobs:
           curl --retry 30 --retry-connrefused --retry-delay 2 --retry-all-errors --max-time 8 -fsS \
             --cacert "$op/$credential/ca.pem" --cert "$op/$credential/cert.pem" \
             --key "$op/$credential/key.pem" "https://localhost:$port$path" >/dev/null
+      - name: Start cloud alongside OT on that same rootless daemon
+        if: matrix.side == 'infra'
+        run: |
+          sudo ip addr add 172.30.99.2/24 dev br-cloud
+          export IIOT_PKI_DIR="$RUNNER_TEMP/iiot-container/state/deploy/cloud"
+          cd iiot-lab-cloud
+          ansible-playbook -i localhost, -c local hardening/playbooks/containers-up.yaml
+          ansible-playbook -i localhost, -c local hardening/playbooks/containers-verify.yaml
+          op="$RUNNER_TEMP/iiot-container/state/deploy/operator/operator"
+          curl --retry 30 --retry-connrefused --retry-delay 2 --retry-all-errors --max-time 8 -fsS \
+            --cacert "$op/ca.pem" --cert "$op/cert.pem" --key "$op/key.pem" https://localhost:1880/iiot/ >/dev/null
+          test "$(docker ps -q --filter label=com.docker.compose.project=iiot-ot-simulation | wc -l)" -eq 10
+          test "$(docker ps -q --filter label=com.docker.compose.project=iiot-cloud-s2 | wc -l)" -gt 0
+          test ! -S /var/run/docker.sock
+          sudo python3 /etc/iiot-s2-rootless.py verify
       - name: Exercise actual runtime restrictions on every container
         env:
           SIDE: ${{ matrix.side }}
@@ -100,5 +136,9 @@ jobs:
       - name: Show container state and bounded logs
         if: always()
         run: |
-          docker ps -a
+          docker ps -a || true
+          if [ "${{ matrix.side }}" = infra ]; then
+            systemctl --user status docker --no-pager || true
+            sudo journalctl -u iiot-s2-links.service -u iiot-ot-containers.service -n 100 --no-pager || true
+          fi
           for id in $(docker ps -aq --filter label=com.docker.compose.project); do docker logs --tail 25 "$id" || true; done
