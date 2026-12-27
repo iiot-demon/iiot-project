@@ -1,13 +1,1 @@
-- import_playbook: debian-check.yaml
-- import_playbook: ../../iiot-lab-infra/debian-host/playbooks/verify.yaml
-- import_playbook: ../../iiot-lab-infra/ovs-host/playbooks/verify.yaml
-  vars: {ot_mtu: 1446, cloud_mtu: 1446}
-- hosts: localhost
-  gather_facts: false
-  become: true
-  vars_files: [vars.yaml]
-  vars:
-    pi_side: false
-  tasks:
-    - ansible.builtin.import_tasks: tasks/verify.yaml
-    - ansible.builtin.import_tasks: tasks/verify-links.yaml
+- import_playbook: ../../iiot-lab-infra/secure/network/debian-verify.yaml

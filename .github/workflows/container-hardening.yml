@@ -69,10 +69,10 @@ jobs:
           sudo ovs-vsctl add-port br-cloud vxlan1 -- set Interface vxlan1 type=internal
           if [ "${{ matrix.side }}" = gateway ]; then sudo iptables -S DOCKER-USER || sudo iptables -N DOCKER-USER; fi
           if [ "${{ matrix.side }}" = infra ]; then
-            ansible-playbook -i ../../iiot-lab-infra/debian-host/host.ini -i ../../iiot-lab-infra/ovs-host/inventory.ini tests/lab.yaml -e "network_templates=$PWD/templates" --skip-tags physical -e '{"pi_side":false}'
+            ansible-playbook -i ../../iiot-lab-infra/debian-host/host.ini -i ../../iiot-lab-infra/ovs-host/inventory.ini tests/lab.yaml --skip-tags physical -e '{"pi_side":false}'
             sudo ovs-vsctl set Interface vxlan0 type=vxlan options:remote_ip=192.0.2.23 options:key=100
           else
-            ansible-playbook -i ../../iiot-lab-gateway/raspberry-host/host.ini -i ../../iiot-lab-gateway/ovs-host/host.ini tests/lab.yaml -e "network_templates=$PWD/templates" --skip-tags physical -e '{"pi_side":true}'
+            ansible-playbook -i ../../iiot-lab-gateway/raspberry-host/host.ini -i ../../iiot-lab-gateway/ovs-host/host.ini tests/lab.yaml --skip-tags physical -e '{"pi_side":true}'
             sudo ip addr add 172.30.88.1/24 dev br-sim
             sudo ip addr add 172.30.99.1/24 dev br-cloud
           fi
