@@ -83,3 +83,6 @@ An opt-in encrypted application deployment is described in [pki/README.md](pki/R
 It does not replace the Scenario 1 launcher or claim full secure-scenario completion.
 
 [Scenario 2 network setup and verification](secure/network/README.md) — run before the PKI launcher on Debian and the Pi.
+
+[Scenario 2 container hardening](secure/containers/README.md) — automatically
+applied by the secure application launcher after network and PKI setup.
