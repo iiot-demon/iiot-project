@@ -119,6 +119,9 @@ jobs:
           sudo ip addr add 172.30.99.2/24 dev br-cloud
           export IIOT_PKI_DIR="$RUNNER_TEMP/iiot-container/state/deploy/cloud"
           cd iiot-lab-cloud
+          docker build -f mosquitto/Dockerfile.secure -t iiot-cloud-broker-s2:local mosquitto
+          docker run --rm --network none --user 1883:1883 --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --entrypoint sh iiot-cloud-broker-s2:local -ec 'id; ls -ld /etc /etc/iiot; ls -l /etc/iiot; test -r /etc/iiot/mosquitto.conf; test -r /etc/iiot/secure.acl'
           ansible-playbook -i localhost, -c local hardening/playbooks/containers-up.yaml
           ansible-playbook -i localhost, -c local hardening/playbooks/containers-verify.yaml
           op="$RUNNER_TEMP/iiot-container/state/deploy/operator/operator"
