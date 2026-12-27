@@ -10,20 +10,22 @@ Review local edits first. On Debian, from the project directory:
 
 ```bash
 git fetch origin
-git switch security/scenario2-network
+git switch main
 git pull --ff-only
 git submodule sync --recursive
 git submodule update --init --recursive
 bash up.sh update-pi
 ```
 
-The optional last command sends only the pinned gateway Git history over
-verified SSH. It works while the Pi has Ethernet but no internet. It checks
-for tracked edits and diverging history before switching to a detached
-revision, leaves local branches intact and never copies deployment bundles.
-If the Pi already includes the pin, it stays on its current checkout.
-You can instead fetch and switch to `security/staged-startup` in the
-standalone gateway checkout. No parent repository or symlinks on the Pi.
+The optional last command checks the Pi over verified SSH. If its current
+commit already includes the pin, it skips the transfer and leaves local
+edits alone. Review those edits before running playbooks. Otherwise it
+requires a clean tracked worktree and sends the pinned gateway Git history
+over a second SSH connection. The Pi needs Ethernet but no internet.
+It refuses divergent history and rechecks edits before switching to a
+detached revision. Local branches stay intact. Deployment bundles stay
+on their respective hosts. You can also update the Pi's standalone gateway
+checkout on `main` directly. No parent repository or symlinks on the Pi.
 
 ## Run the scenarios
 
