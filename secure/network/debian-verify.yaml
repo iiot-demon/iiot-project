@@ -1,0 +1,1 @@
+- import_playbook: ../../iiot-lab-infra/secure/network/debian-verify.yaml

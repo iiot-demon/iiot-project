@@ -1,0 +1,13 @@
+- hosts: localhost
+  gather_facts: false
+  become: true
+  vars:
+    host_network: "{{ playbook_dir }}/../../../iiot-lab-{{ 'gateway' if pi_side else 'infra' }}/secure/network"
+  vars_files: ["{{ host_network }}/vars.yaml"]
+  tasks:
+    - ansible.builtin.assert:
+        that: lookup('env','GITHUB_ACTIONS') == 'true'
+    - ansible.builtin.include_tasks: "{{ host_network }}/tasks/apply.yaml"
+    - ansible.builtin.include_tasks: "{{ host_network }}/tasks/links.yaml"
+    - ansible.builtin.include_tasks: "{{ host_network }}/tasks/verify.yaml"
+    - ansible.builtin.include_tasks: "{{ host_network }}/tasks/verify-links.yaml"

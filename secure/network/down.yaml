@@ -1,0 +1,5 @@
+# Backward-compatible entry point for callers using the original inventory.
+- import_playbook: ../../iiot-lab-infra/secure/network/down.yaml
+  when: "'gateway' in group_names"
+- import_playbook: ../../iiot-lab-gateway/secure/network/down.yaml
+  when: "'raspberry' in group_names"
